@@ -28,6 +28,7 @@ const CPC = 'https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2015/lei/l13105
 const LEI_8009 = 'https://www.planalto.gov.br/ccivil_03/leis/l8009.htm';
 const LEI_8245 = 'https://www.planalto.gov.br/ccivil_03/leis/l8245.htm';
 const LEI_14309 = 'https://www.planalto.gov.br/ccivil_03/_ato2019-2022/2022/lei/l14309.htm';
+const LEI_14905 = 'https://www.planalto.gov.br/ccivil_03/_ato2023-2026/2024/lei/l14905.htm';
 const LEI_4591 = 'https://www.planalto.gov.br/ccivil_03/leis/l4591.htm';
 const LGPD ='https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709compilado.htm';
 
@@ -36,22 +37,25 @@ export const PILLS: Pill[] = [
     slug: 'multa-e-juros-por-atraso',
     title: 'Multa por atraso na taxa condominial: até quanto pode cobrar?',
     category: 'Inadimplência',
-    summary: 'A multa por atraso é limitada a 2% do débito. Os juros seguem o que a convenção prevê ou, se ela for omissa, 1% ao mês.',
+    summary: 'A multa por atraso é limitada a 2% do débito. Os juros seguem o que a convenção prevê ou, se ela for omissa, a taxa legal do Código Civil (Selic menos a inflação), além da correção monetária.',
     body: [
       'O Código Civil limita a multa pelo atraso da contribuição condominial a até 2% sobre o débito. Cláusula da convenção que preveja percentual maior não vale para esse fim.',
-      'Os juros de mora são os previstos na convenção. Quando a convenção não trata do assunto, aplica-se 1% ao mês. Além disso, o débito pode ser atualizado monetariamente.',
+      'Os juros de mora são os previstos na convenção. Quando a convenção não trata do assunto, aplica-se a taxa legal do art. 406 do Código Civil: a Selic descontada a inflação, considerada zero se o resultado for negativo. A regra vale desde 30/08/2024, quando a Lei 14.905/2024 substituiu o antigo "1% ao mês"; para atrasos anteriores a essa data, o 1% ao mês continua valendo até ela.',
+      'Além dos juros e da multa, o débito é atualizado por correção monetária, que hoje consta expressamente no Código Civil.',
       'Descontos de pontualidade disfarçados ("pague até o dia 5 e ganhe 10%") são vistos com cautela pelos tribunais quando, na prática, funcionam como multa acima do limite legal.',
     ],
     practices: [
-      'Confira se a convenção prevê os juros de mora; se não prevê, use 1% ao mês.',
+      'Confira se a convenção prevê os juros de mora; se não prevê, use a taxa legal divulgada mensalmente pelo Banco Central, e não mais 1% ao mês.',
       'Deixe multa, juros e correção discriminados no boleto e na planilha de cobrança.',
       'Registre em ata o índice de correção adotado para evitar questionamentos.',
     ],
     sources: [
-      { label: 'Código Civil, art. 1.336, §1º', url: CODIGO_CIVIL },
+      { label: 'Código Civil, art. 1.336, §1º (redação da Lei 14.905/2024)', url: CODIGO_CIVIL },
+      { label: 'Código Civil, art. 406 (taxa legal)', url: CODIGO_CIVIL },
+      { label: 'Lei 14.905/2024', url: LEI_14905 },
     ],
-    keywords: ['multa', 'juros', 'atraso', 'boleto', 'taxa', 'cota', 'condominial', 'percentual', 'dois por cento', 'mora', 'correção', 'desconto pontualidade'],
-    reviewedAt: '2026-10-18',
+    keywords: ['multa', 'juros', 'atraso', 'boleto', 'taxa', 'cota', 'condominial', 'percentual', 'dois por cento', 'mora', 'correção', 'desconto pontualidade', 'taxa legal', 'selic', '14.905'],
+    reviewedAt: '2026-11-19',
   },
   {
     slug: 'cobranca-de-inadimplentes',
