@@ -31,6 +31,13 @@ const LEI_14309 = 'https://www.planalto.gov.br/ccivil_03/_ato2019-2022/2022/lei/
 const LEI_14905 = 'https://www.planalto.gov.br/ccivil_03/_ato2023-2026/2024/lei/l14905.htm';
 const LEI_4591 = 'https://www.planalto.gov.br/ccivil_03/leis/l4591.htm';
 const LGPD ='https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709compilado.htm';
+const LEI_8212 = 'https://www.planalto.gov.br/ccivil_03/leis/l8212cons.htm';
+const LEI_8036 = 'https://www.planalto.gov.br/ccivil_03/leis/l8036consol.htm';
+const MP_2158 = 'https://www.planalto.gov.br/ccivil_03/mpv/2158-35.htm';
+const LEI_12973 = 'https://www.planalto.gov.br/ccivil_03/_ato2011-2014/2014/lei/l12973.htm';
+const LCP = 'https://www.planalto.gov.br/ccivil_03/decreto-lei/del3688.htm';
+const LEI_4749 = 'https://www.planalto.gov.br/ccivil_03/leis/l4749.htm';
+const LEI_4090 = 'https://www.planalto.gov.br/ccivil_03/leis/l4090.htm';
 
 export const PILLS: Pill[] = [
   {
@@ -78,6 +85,7 @@ export const PILLS: Pill[] = [
       { label: 'Código Civil, art. 1.345 (responsabilidade do adquirente)', url: CODIGO_CIVIL },
       { label: 'Lei 8.009/1990, art. 3º, IV (exceção à impenhorabilidade do bem de família)', url: LEI_8009 },
       { label: 'STJ, REsp 1.564.030/MG, 3ª Turma, 2016 (vedação de restringir uso de áreas comuns ao inadimplente)' },
+      { label: 'STJ, REsp 1.699.022/SP, 4ª Turma, 2019 (mesmo entendimento)' },
     ],
     keywords: ['inadimplente', 'inadimplência', 'devedor', 'dívida', 'débito', 'cobrança', 'cobrar', 'execução', 'processo', 'penhora', 'acordo', 'parcelamento', 'área comum', 'piscina', 'salão', 'lista de devedores', 'atrasado'],
     reviewedAt: '2026-10-18',
@@ -453,5 +461,119 @@ export const PILLS: Pill[] = [
     ],
     keywords: ['inquilino', 'locatário', 'votar', 'voto', 'assembleia', 'procuração', 'representar', 'participar'],
     reviewedAt: '2026-10-18',
+  },
+  {
+    slug: 'impostos-e-obrigacoes-fiscais-do-condominio',
+    title: 'O condomínio paga imposto? Tributos e obrigações com o governo',
+    category: 'Financeiro',
+    summary: 'As cotas condominiais não pagam imposto: são rateio de despesas, não lucro. Mas o condomínio tem CNPJ e paga os encargos de quem contrata (INSS, FGTS e PIS sobre a folha), faz retenções sobre alguns serviços e entrega declarações à Receita.',
+    body: [
+      'O condomínio não tem fins lucrativos: a taxa condominial é a divisão das despesas entre os condôminos, e não um faturamento. Por isso, sobre as cotas não incidem imposto de renda, CSLL, PIS ou Cofins. O IPTU também não é do condomínio: cada unidade paga o seu, já com a fração das áreas comuns.',
+      'Mesmo assim, o condomínio edilício é obrigado a ter CNPJ e, quando tem funcionários, é tratado como empresa para a Previdência: recolhe a contribuição patronal ao INSS sobre a folha, deposita o FGTS de 8% de cada empregado e paga o PIS de 1% sobre a folha de salários.',
+      'Ao contratar serviço terceirizado com cessão de mão de obra (portaria, limpeza, vigilância), o condomínio deve reter 11% do valor da nota para o INSS e recolher em nome da prestadora. Outras retenções (imposto de renda de autônomos, contribuições federais, ISS) dependem do tipo de serviço e da lei do município.',
+      'Condomínio sem nenhum funcionário, que só contrata empresas (por exemplo, uma empresa de limpeza), não paga INSS, FGTS nem PIS sobre folha, porque não tem folha. Mas continua com obrigações: fazer a retenção de 11% do INSS nas notas de serviços com cessão de mão de obra e informar essas retenções nas declarações mensais. Se a prestadora for do Simples Nacional, a retenção depende da atividade dela.',
+      'Síndico remunerado: quando o síndico recebe pagamento pela gestão, a lei o trata como contribuinte individual da Previdência (Lei 8.212/1991, art. 12, V, "f"). O condomínio recolhe 20% de INSS patronal sobre esse valor e a parte do síndico (11%), mesmo sem ter nenhum empregado.',
+      'Ponto com dupla interpretação: síndico e subsíndico moradores, sem salário, que só deixam de pagar o boleto. Para o INSS, a Receita Federal (Instrução Normativa RFB 2.110/2022) considera a isenção da cota uma remuneração indireta pela gestão. Por esse entendimento, com cota de R$ 500 e os dois isentos, seriam R$ 200 por mês de INSS patronal (20% sobre R$ 1.000), mais a parte deles (11%, R$ 55 de cada um). Há quem defenda o contrário, com o mesmo argumento que o STJ usou para o imposto de renda: a isenção é uma despesa que deixa de existir, e não um pagamento. Para o subsíndico há ainda outra dúvida: a lei fala em "síndico ou administrador eleito", e aplicá-la ao subsíndico isento já é interpretação.',
+      'Ponto com dupla interpretação: imposto de renda sobre a isenção. A Receita Federal orienta o síndico a declarar o valor isento como rendimento tributável. Já o STJ (1ª Turma, 2019) decidiu que a dispensa da taxa condominial do síndico não é renda (Código Tributário Nacional, art. 43). A decisão vale para aquele processo e não obriga a Receita.',
+      'Por isso, esses dois pontos precisam ser analisados com um contador antes de o condomínio recolher ou deixar de recolher qualquer valor, levando em conta a convenção e a situação de cada condomínio.',
+      'A isenção precisa estar prevista na convenção ou aprovada em assembleia, porque o valor que síndico e subsíndico deixam de pagar é dividido entre os demais condôminos.',
+      'Além disso, o condomínio pode responder de forma subsidiária pelos direitos trabalhistas dos funcionários da empresa contratada, se ela deixar de pagar salários, férias ou FGTS durante o contrato.',
+      'Receitas próprias, como aluguel de área comum para antena ou propaganda, multas e venda de bens do condomínio, são isentas de imposto de renda nos condomínios residenciais até R$ 24 mil por ano, desde que previstas na convenção, usadas nas despesas do condomínio e não distribuídas aos condôminos.',
+      'Tudo isso é informado à Receita e à Previdência por declarações eletrônicas (como eSocial, DCTFWeb e EFD-Reinf). Atraso ou falta de entrega gera multa para o condomínio, e o síndico pode ser responsabilizado.',
+      'Resumindo: com funcionários, o condomínio paga os encargos da folha. Sem funcionários e só com empresas contratadas, faz as retenções nas notas e o recolhimento sobre o síndico remunerado, se houver. Sem funcionário, sem síndico remunerado e sem serviço com cessão de mão de obra, sobra basicamente manter o CNPJ em dia e entregar as declarações que se aplicarem, mesmo sem movimento.',
+    ],
+    practices: [
+      'Tenha um contador acompanhando a folha, as retenções e as declarações mensais. Mesmo condomínio sem funcionários pode ter obrigações por causa dos serviços contratados.',
+      'Ao receber nota de empresa terceirizada, confira se a retenção de 11% do INSS está destacada antes de pagar.',
+      'Peça todo mês à empresa contratada os comprovantes de salário, FGTS e INSS dos funcionários que trabalham no condomínio, e a certidão negativa de débitos.',
+      'Se o síndico ou o subsíndico é remunerado ou isento da cota, leve o caso a um contador: há interpretações diferentes sobre o INSS e o imposto de renda, e o risco de não recolher fica com o condomínio.',
+      'Se a limpeza for feita por uma pessoa (autônoma) e não por empresa, as regras mudam: o condomínio recolhe 20% de INSS sobre o pagamento, e o serviço frequente, com horário e subordinação, pode ser reconhecido como vínculo de emprego.',
+      'Mantenha as receitas extras (antena, aluguel de salão a terceiros) separadas na prestação de contas e aprovadas em assembleia, para não perder a isenção.',
+      'Guarde as guias pagas e os recibos de entrega das declarações junto com a prestação de contas anual.',
+    ],
+    sources: [
+      { label: 'Código Civil, art. 1.336, I (cotas como rateio das despesas)', url: CODIGO_CIVIL },
+      { label: 'Instrução Normativa RFB 2.119/2022 (CNPJ obrigatório para condomínio edilício)' },
+      { label: 'Lei 8.212/1991, arts. 15, parágrafo único, e 22 (INSS patronal)', url: LEI_8212 },
+      { label: 'Lei 8.212/1991, art. 31 (retenção de 11% na cessão de mão de obra)', url: LEI_8212 },
+      { label: 'Lei 8.212/1991, art. 12, V, "f", e art. 22, III (síndico remunerado como contribuinte individual)', url: LEI_8212 },
+      { label: 'Instrução Normativa RFB 2.110/2022 (isenção da cota do síndico como remuneração indireta, para o INSS)' },
+      { label: 'STJ, 1ª Turma, 2019 (isenção da taxa condominial do síndico não é renda para o IR)', url: 'https://www.stj.jus.br/sites/portalp/Paginas/Comunicacao/Noticias/Isencao-de-taxa-condominial-concedida-a-sindicos-nao-e-considerada-renda-para-fins-de-incidencia-de-IRPF.aspx' },
+      { label: 'Código Tributário Nacional, art. 43 (o que é renda para o IR)', url: 'https://www.planalto.gov.br/ccivil_03/leis/l5172compilado.htm' },
+      { label: 'TST, Súmula 331, IV (responsabilidade subsidiária de quem contrata a terceirizada)' },
+      { label: 'CLT, art. 3º (requisitos do vínculo de emprego)', url: 'https://www.planalto.gov.br/ccivil_03/decreto-lei/del5452.htm' },
+      { label: 'Lei 8.036/1990, art. 15 (FGTS)', url: LEI_8036 },
+      { label: 'Medida Provisória 2.158-35/2001, art. 13, IV (PIS de 1% sobre a folha)', url: MP_2158 },
+      { label: 'Lei 12.973/2014, art. 3º (isenção de IR das receitas do condomínio residencial)', url: LEI_12973 },
+    ],
+    keywords: ['imposto', 'impostos', 'tributo', 'tributos', 'tributação', 'governo', 'fisco', 'fiscal', 'contábil', 'contabilidade', 'contador', 'cnpj', 'inss', 'fgts', 'pis', 'cofins', 'imposto de renda', 'retenção', 'reter', 'esocial', 'dctfweb', 'reinf', 'declaração', 'guia', 'folha', 'funcionário', 'sem funcionário', 'terceirizada', 'terceirizado', 'empresa de limpeza', 'prestador', 'síndico remunerado', 'subsíndico', 'isenção da cota', 'isento', 'não paga o boleto', 'remuneração', 'antena', 'isenção', 'iptu', 'taxa'],
+    reviewedAt: '2026-11-30',
+  },
+  {
+    slug: 'lei-do-silencio',
+    title: 'Lei do silêncio: existe horário fixo, como 22h?',
+    category: 'Convivência',
+    summary: 'Não existe lei federal que fixe 22h. O sossego é protegido a qualquer hora, e perturbá-lo é contravenção penal. O horário de silêncio vem do regimento, da convenção e da lei do município.',
+    body: [
+      'A chamada "lei do silêncio" não é uma lei federal com horário. O que a lei federal faz é proteger o sossego a qualquer hora do dia: perturbar o trabalho ou o sossego alheio com gritaria, música alta ou barulho excessivo é contravenção penal.',
+      'O Código Civil também garante ao vizinho o direito de fazer cessar o uso anormal da propriedade que prejudique o seu sossego, e coloca entre os deveres do condômino não usar a unidade de forma prejudicial ao sossego dos demais.',
+      'Os horários de silêncio (por exemplo, das 22h às 7h) e as regras de obra e mudança vêm do regimento interno, da convenção e das leis municipais, que também podem fixar limites de ruído.',
+    ],
+    practices: [
+      'Deixe os horários de silêncio, de obras e de mudanças escritos no regimento interno.',
+      'Divulgue as regras de convivência com aviso que mostre quem leu.',
+      'Registre cada reclamação com data, horário e testemunhas: isso sustenta uma notificação ou multa depois.',
+    ],
+    sources: [
+      { label: 'Decreto-Lei 3.688/1941 (Lei das Contravenções Penais), art. 42', url: LCP },
+      { label: 'Código Civil, art. 1.277 (uso anormal da propriedade)', url: CODIGO_CIVIL },
+      { label: 'Código Civil, art. 1.336, IV (dever de não prejudicar o sossego)', url: CODIGO_CIVIL },
+    ],
+    keywords: ['lei do silêncio', 'silêncio', 'horário', 'horas', '22h', '22 horas', 'perturbação', 'polícia'],
+    reviewedAt: '2026-11-30',
+  },
+  {
+    slug: 'enquete-vale-como-assembleia',
+    title: 'Enquete vale como assembleia?',
+    category: 'Assembleias',
+    summary: 'Não. A enquete serve para ouvir os moradores, mas não substitui a assembleia: decisões que a lei ou a convenção reservam à assembleia precisam de convocação de todos, pauta e votação formal.',
+    body: [
+      'A assembleia só pode deliberar se todos os condôminos forem convocados, com a pauta informada. Uma enquete, por mais votos que tenha, não cumpre esses requisitos e não tem valor de deliberação.',
+      'A assembleia pode ser virtual ou híbrida, desde que a convenção não proíba, garantindo aos condôminos voz, debate e voto, e com edital explicando como acessar e votar.',
+      'A enquete é útil antes da assembleia: para medir a opinião do prédio, escolher datas ou testar uma proposta antes de levá-la à votação formal.',
+    ],
+    practices: [
+      'Use a enquete para ouvir o prédio e leve a decisão final para a assembleia, quando ela for exigida.',
+      'Divulgue o resultado da enquete junto com o edital da assembleia, para o tema chegar mais maduro à votação.',
+    ],
+    sources: [
+      { label: 'Código Civil, art. 1.354 (convocação de todos os condôminos)', url: CODIGO_CIVIL },
+      { label: 'Código Civil, art. 1.354-A (assembleia eletrônica), incluído pela Lei 14.309/2022', url: LEI_14309 },
+    ],
+    keywords: ['enquete', 'enquetes', 'pesquisa', 'votação online', 'vale como assembleia', 'substitui assembleia', 'consulta', 'opinião'],
+    reviewedAt: '2026-11-30',
+  },
+  {
+    slug: 'decimo-terceiro-dos-funcionarios',
+    title: '13º salário dos funcionários do condomínio: prazos',
+    category: 'Gestão e síndico',
+    summary: 'O condomínio que tem empregados paga o 13º em duas parcelas: a primeira até 30 de novembro e a segunda até 20 de dezembro.',
+    body: [
+      'O 13º salário é devido aos empregados do condomínio (porteiro, zelador, faxineiro contratado diretamente) e corresponde a 1/12 da remuneração por mês trabalhado no ano.',
+      'A primeira parcela, de metade do salário do mês anterior, é paga entre fevereiro e 30 de novembro, ou junto com as férias se o empregado pedir. A segunda parcela é paga até 20 de dezembro, já com os descontos de INSS e imposto de renda.',
+      'Quem terceiriza (empresa de limpeza ou portaria) não paga o 13º diretamente, mas pode responder de forma subsidiária se a empresa deixar de pagar os funcionários que trabalham no condomínio.',
+    ],
+    practices: [
+      'Inclua o 13º e os encargos na previsão de despesas do ano, para não pesar no caixa de novembro e dezembro.',
+      'Lance o pagamento e os comprovantes na prestação de contas do mês.',
+      'Se o condomínio terceiriza, peça à empresa o comprovante de pagamento do 13º dos funcionários que atendem o prédio.',
+    ],
+    sources: [
+      { label: 'Lei 4.090/1962 (institui o 13º salário)', url: LEI_4090 },
+      { label: 'Lei 4.749/1965, arts. 1º e 2º (prazos das parcelas)', url: LEI_4749 },
+      { label: 'TST, Súmula 331, IV (responsabilidade subsidiária de quem contrata a terceirizada)' },
+    ],
+    keywords: ['13º', '13', 'décimo terceiro', 'decimo terceiro', 'gratificação natalina', 'salário', 'funcionário', 'funcionários', 'porteiro', 'zelador', 'faxineiro', 'empregado', 'parcela', 'novembro', 'dezembro'],
+    reviewedAt: '2026-11-30',
   },
 ];

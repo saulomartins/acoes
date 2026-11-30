@@ -4,10 +4,13 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Text, TextInput } from './text';
 import { API_BASE_URL } from '../api/client';
 import { useBreakpoint } from './responsive';
-import { BENEFITS, FEATURE_GROUPS, LGPD_ROLES, PRIVACY_EMAIL, PRIVACY_FAQ, PROFILES, SECURITY_PILLARS } from '../content/landingContent';
+import { BENEFITS, COMPARISON_ROWS, EVALUATION_FAQ, FEATURE_GROUPS, HOW_TO_GUIDES, INSTAGRAM_HANDLE, INSTAGRAM_URL, LGPD_ROLES, PILL_HOOKS, PRIVACY_EMAIL, PRIVACY_FAQ, PROFILES, ROADMAP_ITEMS, SECURITY_PILLARS, WHATSAPP_DISPLAY, whatsappUrl } from '../content/landingContent';
 import LariMascot from './LariMascot';
 import { useCookieBannerHeight } from './CookieConsent';
 import { trackEvent } from '../utils/analytics';
+import { detectExtraIntent, detectLarEmDiaIntent, matchPrivacyFaq, type AboutTopic, type FaqKey, type HowToKey } from './lariIntents';
+
+export type { AboutTopic };
 
 // "Lari", a atendente virtual do site. Balão flutuante que abre um chat por
 // cima da landing e da página de pílulas (só web). Não é IA: as respostas
@@ -18,14 +21,20 @@ import { trackEvent } from '../utils/analytics';
 // Perguntas sobre o próprio Lar em Dia ("o que faz?", "como me ajuda?", "como
 // contratar?", "vocês administram?") não vão para a busca: têm resposta fixa
 // em <AboutCard>, montada com o mesmo conteúdo da landing.
+// Também sem IA: "como faço?" (passo a passo com os menus reais), perguntas
+// de quem avalia, o que ainda não existe ("lista de evolução"), comparação
+// com planilha/WhatsApp e o que vai para o time humano (WhatsApp): desconto,
+// nota fiscal, fidelidade, cancelamento, teste grátis, implantação e erros.
 
 type PillSummary = { slug: string; title: string; category: string; summary: string };
 type PillDetail = PillSummary & { sources: Array<{ label: string; url?: string }> };
 type Message =
   | { id: number; from: 'bot' | 'user'; kind: 'text'; text: string }
   | { id: number; from: 'bot'; kind: 'answer'; pill: PillDetail; related: PillSummary[] }
-  | { id: number; from: 'bot'; kind: 'about'; topic: AboutTopic; profile?: Profile }
-  | { id: number; from: 'bot'; kind: 'privacy'; faqIndex: number };
+  | { id: number; from: 'bot'; kind: 'about'; topic: AboutTopic; profile?: Profile; question?: string }
+  | { id: number; from: 'bot'; kind: 'privacy'; faqIndex: number }
+  | { id: number; from: 'bot'; kind: 'howto'; guide: HowToKey }
+  | { id: number; from: 'bot'; kind: 'faq'; faq: FaqKey };
 // Omit "distributivo": aplica o Omit em cada variante da união, senão o TS
 // achata a união e perde os campos específicos de cada tipo de mensagem.
 type WithoutId<T> = T extends unknown ? Omit<T, 'id'> : never;
@@ -54,72 +63,41 @@ const CONTACT_EMAIL = 'laremdia.condominio@gmail.com';
 const LOGIN_URL = 'https://gestaolaremdia.com/login';
 const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=com.appcond.condominio';
 
-export type AboutTopic = 'hiring' | 'features' | 'benefits' | 'independence' | 'login' | 'mobileApp' | 'security';
 type Profile = (typeof PROFILES)[number]['key'];
 
-const TOPIC_LABELS: Record<Exclude<AboutTopic, 'independence'>, string> = {
+const TOPIC_LABELS: Record<Exclude<AboutTopic, 'independence' | 'roadmap' | 'demo'>, string> = {
   features: 'O que o sistema faz',
   benefits: 'Como ele pode me ajudar',
   hiring: 'Como contratar',
   login: 'Como entrar no sistema',
   mobileApp: 'Tem aplicativo?',
   security: 'Segurança e LGPD',
+  compare: 'Por que não planilha ou WhatsApp?',
+  human: 'Falar com o time',
 };
 type LabeledTopic = keyof typeof TOPIC_LABELS;
 // Menu de "Conhecer o Lar em Dia" e atalhos no fim de cada cartão.
-const MENU_TOPICS: LabeledTopic[] = ['features', 'benefits', 'security', 'hiring', 'mobileApp', 'login'];
+const MENU_TOPICS: LabeledTopic[] = ['features', 'benefits', 'compare', 'security', 'hiring', 'mobileApp', 'login'];
 const FOLLOW_UPS: Record<AboutTopic, LabeledTopic[]> = {
-  features: ['benefits', 'security', 'hiring'],
+  features: ['benefits', 'compare', 'hiring'],
   benefits: ['features', 'hiring'],
   hiring: ['features', 'security'],
   independence: ['features', 'hiring'],
   login: ['mobileApp', 'security'],
   mobileApp: ['login'],
   security: ['features', 'hiring'],
+  roadmap: ['features', 'human'],
+  human: ['features', 'hiring'],
+  compare: ['features', 'hiring'],
+  demo: [],
 };
 
-// Pergunta de segurança/privacidade escrita livremente → qual das perguntas
-// frequentes (PRIVACY_FAQ, mesma ordem) responde. null = mostra o panorama.
-const PRIVACY_FAQ_MATCHERS: RegExp[] = [
-  /(quem (ve|pode ver|tem acesso|enxerga)|outros moradores (veem|podem ver)|sindico (ve|pode ver))/,
-  /(vend|propaganda|anuncio|publicidade|comercializ)/,
-  /(senha)/,
-  /(entr(ou|aram)|invad|hacke|us(ou|aram)|acess(ou|aram)|mexeu|mexeram).{0,25}(minha )?conta|nao fui eu|alguem (entrou|usou|acessou)|conta invadida|clonad/,
-  /(documento|comprovante|arquivo|anexo|drive|nota fiscal|onde ficam)/,
-  /(apag|exclu|corrig|delet|remov|alterar meus dados|direito)/,
-  /(compartilh|parceir|terceir|fornecedor|quem recebe)/,
-  /(sair do|deixar de usar|cancel|encerr|rescind)/,
-  /(vazament|vazou|incidente|ataque|anpd)/,
-];
-export const matchPrivacyFaq = (text: string): number | null => {
-  const value = normalize(text);
-  const index = PRIVACY_FAQ_MATCHERS.findIndex((pattern) => pattern.test(value));
-  return index >= 0 && index < PRIVACY_FAQ.length ? index : null;
-};
-
-// Perguntas sobre o Lar em Dia em si (e não sobre direito condominial), e
-// qual delas é: a ordem das regras importa. Acesso e aplicativo vêm antes
-// porque "como entro no app?" também menciona o produto. Termos que também
-// aparecem em assunto de condomínio só contam junto com uma menção ao
-// produto — "quanto custa uma obra" e "proposta de acordo" são pílulas.
-const normalize = (text: string) => text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-export const detectLarEmDiaIntent = (text: string): AboutTopic | null => {
-  const value = normalize(text);
-  if (/plano de reforma/.test(value)) return null;
-  // Segurança e privacidade vêm antes do login: "minha senha é segura?" é
-  // sobre proteção, não sobre como entrar ("esqueci minha senha" segue login).
-  if (/(lgpd|privacidade|dados pessoais|meus dados|protecao de dados|seguranc|segur[oa]s?\b|vazament|vazou|hacke|invadi|criptograf|cookies?|anpd|nao fui eu|alguem (entrou|usou|acessou)|(vend|compartilh)\w* (os |meus )?dados|(apagar|excluir|deletar) (os |meus )?dados|quem (ve|pode ver|tem acesso a)( os)? meus)/.test(value)
-    && !/esqueci/.test(value)) return 'security';
-  if (/(\blogar\b|\blogin\b|loguin|entrar no (sistema|app|aplicativo|lar)|como (eu )?(entro|acesso|faco para entrar)|acessar (o sistema|minha conta|a plataforma|o app|o aplicativo)|esqueci (a |minha )?senha|minha senha|nao consigo (entrar|acessar))/.test(value)) return 'login';
-  if (/(\bbaix(ar|o|e)\b|download|instal(ar|o|e)\b|android|iphone|\bios\b|play ?store|app ?store|google play|\bloja\b|celular|\bmobile\b|(tem|existe|possui|voces tem) (um )?(app|aplicativo))/.test(value)) return 'mobileApp';
-  const mentionsProduct = /(lar ?em ?dia|\bsistema\b|aplicativo|\bapp\b|software|plataforma|\bvoces\b)/.test(value);
-  if (/(contrat|assinatur|\bplanos?\b|demonstra|proposta(?! de acordo))/.test(value)) return 'hiring';
-  if (mentionsProduct && /(\bpreco|quanto custa|\bvalor\b|mensalidade)/.test(value)) return 'hiring';
-  if (/(administradora|\badministram\b|fazem a gestao|quem (faz|cuida) da gestao)/.test(value)) return 'independence';
-  if (/(vantage|benefici|vale a pena)/.test(value) || (mentionsProduct && /(ajud|por ?que usar|melhora)/.test(value))) return 'benefits';
-  if (mentionsProduct || /funcionalidade/.test(value)) return 'features';
-  return null;
-};
+// Convite para a demonstração depois de N respostas úteis (uma vez por conversa).
+const DEMO_AFTER_USEFUL_ANSWERS = 3;
+const LEGAL_CLOSING = 'Essa é a regra geral. Para o seu caso, vale confirmar a convenção e, se precisar, um advogado.';
+const MANAGER_MANUAL_URL = `${API_BASE_URL}/help/sindico`;
+const RESIDENT_MANUAL_URL = `${API_BASE_URL}/help/morador`;
+const WHATSAPP_GREETING = 'Olá! Vim pelo site do Lar em Dia.';
 
 const isValidEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value);
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -185,15 +163,119 @@ const PrivacyAnswerCard = ({ faqIndex, onAsk, onOpenPrivacy }: { faqIndex: numbe
   );
 };
 
+const WhatsAppChip = ({ label = 'Chamar no WhatsApp', message, strong = true }: { label?: string; message?: string; strong?: boolean }) => (
+  <Pressable onPress={() => { trackEvent('lari_whatsapp'); Linking.openURL(whatsappUrl(message || WHATSAPP_GREETING)); }} style={[styles.chip, strong && styles.chipWhatsApp]}>
+    <Text style={[styles.chipText, strong && styles.chipStrongText]}>{label}</Text>
+  </Pressable>
+);
+
+// Passo a passo de uma tarefa do sistema, com os nomes reais dos menus.
+const HowToCard = ({ guide, onAsk }: { guide: HowToKey; onAsk: (guide: HowToKey) => void }) => {
+  const item = HOW_TO_GUIDES.find((entry) => entry.key === guide) || HOW_TO_GUIDES[0];
+  const manualUrl = item.key === 'relato' ? RESIDENT_MANUAL_URL : MANAGER_MANUAL_URL;
+  return (
+    <View style={[styles.bubble, styles.bubbleBot, styles.answer]}>
+      <Text style={styles.answerCategory}>COMO USAR O LAR EM DIA</Text>
+      <Text style={styles.answerTitle}>{item.title}</Text>
+      {item.steps.map((step, index) => (
+        <View key={step} style={[styles.stepRow, index === 0 && { marginTop: 8 }]}>
+          <View style={styles.stepNumber}><Text style={styles.stepNumberText}>{index + 1}</Text></View>
+          <Text style={styles.stepText}>{step}</Text>
+        </View>
+      ))}
+      {item.key !== 'relato' ? <Text style={styles.answerText}>A gestão é feita pela versão web, em gestaolaremdia.com, no computador ou no celular.</Text> : null}
+      <View style={styles.salesActions}>
+        <Pressable onPress={() => Linking.openURL(manualUrl)} style={styles.chip}><Text style={styles.chipText}>Abrir o manual completo</Text></Pressable>
+        <WhatsAppChip label="Não resolveu? Falar com o suporte" message={`${WHATSAPP_GREETING} Preciso de ajuda: ${item.title}`} strong={false} />
+      </View>
+      <Text style={styles.followUpLabel}>Outras dúvidas de uso:</Text>
+      <View style={styles.salesActions}>
+        {HOW_TO_GUIDES.filter((entry) => entry.key !== item.key).slice(0, 3).map((entry) => (
+          <Pressable key={entry.key} onPress={() => onAsk(entry.key)} style={styles.chip}><Text style={styles.chipText}>{entry.title}</Text></Pressable>
+        ))}
+      </View>
+    </View>
+  );
+};
+
+// Pergunta de quem está avaliando (ex.: "faz a prestação de contas sozinho?").
+const FaqCard = ({ faq, onFollowUp }: { faq: FaqKey; onFollowUp: (topic: LabeledTopic) => void }) => {
+  const item = EVALUATION_FAQ.find((entry) => entry.key === faq) || EVALUATION_FAQ[0];
+  return (
+    <View style={[styles.bubble, styles.bubbleBot, styles.answer]}>
+      <Text style={styles.answerCategory}>SOBRE O LAR EM DIA</Text>
+      <Text style={styles.answerTitle}>{item.question}</Text>
+      <Text style={styles.answerText}>{item.answer}</Text>
+      <Text style={styles.followUpLabel}>Quer saber mais?</Text>
+      <View style={styles.salesActions}>
+        {(['features', 'hiring'] as LabeledTopic[]).map((key) => <Pressable key={key} onPress={() => onFollowUp(key)} style={styles.chip}><Text style={styles.chipText}>{TOPIC_LABELS[key]}</Text></Pressable>)}
+      </View>
+    </View>
+  );
+};
+
 // Respostas fixas sobre o próprio Lar em Dia. Cada cartão termina com atalhos
 // para os outros temas, para a conversa seguir sem a pessoa precisar digitar.
-const AboutCard = ({ topic, profile, onFollowUp, onRequestProposal, onOpenLogin, onAskPrivacy, onOpenPrivacy }: { topic: AboutTopic; profile?: Profile; onFollowUp: (topic: LabeledTopic) => void; onRequestProposal?: () => void; onOpenLogin: () => void; onAskPrivacy: (index: number) => void; onOpenPrivacy?: () => void }) => {
+const AboutCard = ({ topic, profile, question, onFollowUp, onRequestProposal, onOpenLogin, onAskPrivacy, onOpenPrivacy }: { topic: AboutTopic; profile?: Profile; question?: string; onFollowUp: (topic: LabeledTopic) => void; onRequestProposal?: () => void; onOpenLogin: () => void; onAskPrivacy: (index: number) => void; onOpenPrivacy?: () => void }) => {
   const followUps = FOLLOW_UPS[topic];
   const profileContent = PROFILES.find((item) => item.key === profile);
   const isManager = profile !== 'moradores';
   return (
     <View style={[styles.bubble, styles.bubbleBot, styles.answer]}>
-      <Text style={styles.answerCategory}>{topic === 'security' ? 'SEGURANÇA E LGPD' : 'SOBRE O LAR EM DIA'}</Text>
+      <Text style={styles.answerCategory}>{topic === 'security' ? 'SEGURANÇA E LGPD' : topic === 'human' ? 'ATENDIMENTO' : 'SOBRE O LAR EM DIA'}</Text>
+
+      {topic === 'human' ? (
+        <>
+          <Text style={styles.answerTitle}>Essa eu deixo com o nosso time</Text>
+          <Text style={styles.answerText}>Para condições comerciais, contrato, fidelidade, teste, implantação ou algum problema no sistema, quem responde é o time do Lar em Dia, direto com quem desenvolve o sistema. É só chamar no WhatsApp {WHATSAPP_DISPLAY}.</Text>
+          <View style={styles.salesActions}>
+            <WhatsAppChip message={question ? `${WHATSAPP_GREETING} ${question}` : undefined} />
+            <Pressable onPress={() => Linking.openURL(`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent('Contato pelo site do Lar em Dia')}`)} style={styles.chip}><Text style={styles.chipText}>Prefiro e-mail</Text></Pressable>
+          </View>
+        </>
+      ) : null}
+
+      {topic === 'roadmap' ? (
+        <>
+          <Text style={styles.answerTitle}>Isso ainda não tem no Lar em Dia</Text>
+          <Text style={styles.answerText}>Mas está na nossa lista de evolução, junto com:</Text>
+          {ROADMAP_ITEMS.map((item) => (
+            <View key={item} style={styles.stepRow}><Text style={styles.roadmapDot}>•</Text><Text style={styles.stepText}>{item}</Text></View>
+          ))}
+          <Text style={styles.answerText}>Quer que a gente anote seu interesse? Chame o time no WhatsApp.</Text>
+          <View style={styles.salesActions}>
+            <WhatsAppChip label="Anotar meu interesse" message={question ? `${WHATSAPP_GREETING} Tenho interesse em: ${question}` : undefined} />
+          </View>
+        </>
+      ) : null}
+
+      {topic === 'compare' ? (
+        <>
+          <Text style={styles.answerTitle}>Planilha, grupo de WhatsApp ou Lar em Dia?</Text>
+          {COMPARISON_ROWS.map((row) => (
+            <View key={row.task} style={styles.compareRow}>
+              <Text style={styles.featureGroupTitle}>{row.task}</Text>
+              <Text style={styles.compareBefore}>Hoje: {row.before}</Text>
+              <Text style={styles.compareAfter}>✓ {row.after}</Text>
+            </View>
+          ))}
+        </>
+      ) : null}
+
+      {topic === 'demo' ? (
+        <>
+          <Text style={styles.answerTitle}>Quer ver isso funcionando no seu condomínio?</Text>
+          <Text style={styles.answerText}>O time mostra o Lar em Dia com o seu caso e indica o melhor formato para o seu prédio.</Text>
+          <View style={styles.salesActions}>
+            {onRequestProposal ? <Pressable onPress={onRequestProposal} style={[styles.chip, styles.chipStrong]}><Text style={[styles.chipText, styles.chipStrongText]}>Pedir proposta</Text></Pressable> : null}
+            <WhatsAppChip label="Falar no WhatsApp" message={`${WHATSAPP_GREETING} Quero ver uma demonstração.`} strong={!onRequestProposal} />
+          </View>
+          <Text style={styles.answerText}>Sem pressa? Acompanhe a gente no Instagram {INSTAGRAM_HANDLE}: sempre tem dica de gestão por lá.</Text>
+          <View style={styles.salesActions}>
+            <Pressable onPress={() => { trackEvent('lari_instagram'); Linking.openURL(INSTAGRAM_URL); }} style={styles.chip}><Text style={styles.chipText}>Abrir o Instagram</Text></Pressable>
+          </View>
+        </>
+      ) : null}
 
       {topic === 'features' ? (
         <>
@@ -241,6 +323,7 @@ const AboutCard = ({ topic, profile, onFollowUp, onRequestProposal, onOpenLogin,
           <Text style={styles.answerText}>E, se precisar, o suporte é direto com quem desenvolve o sistema.</Text>
           <View style={styles.salesActions}>
             {onRequestProposal ? <Pressable onPress={onRequestProposal} style={[styles.chip, styles.chipStrong]}><Text style={[styles.chipText, styles.chipStrongText]}>Pedir proposta</Text></Pressable> : null}
+            <WhatsAppChip label="Falar no WhatsApp" message={`${WHATSAPP_GREETING} Quero conhecer o Lar em Dia.`} strong={!onRequestProposal} />
             <Pressable onPress={() => Linking.openURL(`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent('Quero conhecer o Lar em Dia')}`)} style={styles.chip}><Text style={styles.chipText}>Falar por e-mail</Text></Pressable>
           </View>
         </>
@@ -251,6 +334,7 @@ const AboutCard = ({ topic, profile, onFollowUp, onRequestProposal, onOpenLogin,
           <Text style={styles.answerTitle}>Quem faz a gestão do condomínio?</Text>
           <IndependenceNote />
           <Text style={styles.answerText}>As decisões continuam com vocês. O Lar em Dia entrega as ferramentas (cobrança, prestação de contas, comunicação, ocorrências e reservas) e o suporte direto com quem desenvolve o sistema.</Text>
+          <Text style={styles.answerText}>{EVALUATION_FAQ.find((entry) => entry.key === 'administradora')?.answer}</Text>
         </>
       ) : null}
 
@@ -279,6 +363,7 @@ const AboutCard = ({ topic, profile, onFollowUp, onRequestProposal, onOpenLogin,
           <Text style={styles.answerTitle}>Tem aplicativo para celular?</Text>
           <Text style={styles.answerText}>Tem, sim! 📱 O app do Lar em Dia já está na <Text style={styles.bold}>Google Play, para Android</Text>. Você entra com o mesmo usuário e senha do site.</Text>
           <Text style={styles.answerText}>Para <Text style={styles.bold}>iPhone</Text>, a versão para a App Store está a caminho e chega em breve. Enquanto isso, dá para usar tudo pelo navegador do celular, em {LOGIN_URL.replace('https://', '')}.</Text>
+          <Text style={styles.answerText}>Síndico e subsíndico fazem a gestão pelo navegador, no computador ou no celular: não precisa instalar nada.</Text>
           <View style={styles.salesActions}>
             <Pressable onPress={() => Linking.openURL(PLAY_STORE_URL)} style={[styles.chip, styles.chipStrong]}><Text style={[styles.chipText, styles.chipStrongText]}>Baixar na Google Play</Text></Pressable>
             <Pressable onPress={onOpenLogin} style={styles.chip}><Text style={styles.chipText}>Entrar pelo navegador</Text></Pressable>
@@ -326,8 +411,11 @@ export default function ChatAssistant({ onOpenPill, onRequestProposal, onOpenLog
   const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
   // Quais botões aparecem abaixo da conversa: os assuntos de sempre, o menu
   // "Conhecer o Lar em Dia" ou a escolha de perfil antes de "como me ajuda".
-  const [chipMode, setChipMode] = useState<'default' | 'about' | 'profile'>('default');
+  const [chipMode, setChipMode] = useState<'default' | 'about' | 'profile' | 'howto'>('default');
   const nextId = useRef(1);
+  // Respostas úteis já dadas e se a demonstração já foi oferecida nesta conversa.
+  const usefulAnswers = useRef(0);
+  const demoOffered = useRef(false);
   const scrollRef = useRef<ScrollView>(null);
   const pulse = useRef(new Animated.Value(0)).current;
 
@@ -354,9 +442,47 @@ export default function ChatAssistant({ onOpenPill, onRequestProposal, onOpenLog
     trackEvent('lari_open');
     setTeaser(false);
     if (messages.length) return;
-    await botSays('Oi! Eu sou a Lari, assistente virtual do Lar em Dia. 👋', 500);
-    await botSays('Posso ajudar com dúvidas de condomínio: cobrança, assembleias, obras, inquilinos e mais. Sempre mostro a lei de onde tirei a resposta. Também explico como funciona, como contratar, como acessar o Lar em Dia e como protegemos os seus dados (LGPD).');
+    await botSays('Oi! Eu sou a Lari, a assistente virtual do Lar em Dia. 🏠', 500);
+    await botSays('Posso te ajudar com o sistema (o que ele faz, como usar, como contratar) ou com dúvidas de gestão do condomínio, sempre mostrando a lei de onde tirei a resposta.');
     await botSays('Escreva sua pergunta ou escolha um assunto abaixo.', 400);
+  };
+
+  // Depois de algumas respostas úteis, oferece a demonstração (uma vez só).
+  const countUseful = async () => {
+    usefulAnswers.current += 1;
+    if (demoOffered.current || usefulAnswers.current < DEMO_AFTER_USEFUL_ANSWERS) return;
+    demoOffered.current = true;
+    trackEvent('lari_demo_offer');
+    await wait(1200);
+    push({ from: 'bot', kind: 'about', topic: 'demo' });
+  };
+
+  const showHowTo = async (guide: HowToKey, typed?: string) => {
+    setChipMode('default');
+    push({ from: 'user', kind: 'text', text: typed || HOW_TO_GUIDES.find((entry) => entry.key === guide)?.title || '' });
+    trackEvent('lari_question', { answer_type: 'como_usar', topic: guide });
+    setTyping(true);
+    await wait(650);
+    setTyping(false);
+    push({ from: 'bot', kind: 'howto', guide });
+    await countUseful();
+  };
+
+  const showHowToMenu = async () => {
+    push({ from: 'user', kind: 'text', text: 'Como usar o sistema' });
+    await botSays('Claro! Com o que você precisa de ajuda?', 500);
+    setChipMode('howto');
+  };
+
+  const showFaq = async (faq: FaqKey, typed: string) => {
+    setChipMode('default');
+    push({ from: 'user', kind: 'text', text: typed });
+    trackEvent('lari_question', { answer_type: 'avaliacao', topic: faq });
+    setTyping(true);
+    await wait(650);
+    setTyping(false);
+    push({ from: 'bot', kind: 'faq', faq });
+    await countUseful();
   };
 
   // Resposta a uma das perguntas frequentes de privacidade (botão ou texto livre).
@@ -368,6 +494,7 @@ export default function ChatAssistant({ onOpenPill, onRequestProposal, onOpenLog
     await wait(650);
     setTyping(false);
     push({ from: 'bot', kind: 'privacy', faqIndex });
+    await countUseful();
   };
 
   // Aberto pela landing ("Perguntar à Lari" na seção de segurança).
@@ -401,7 +528,7 @@ export default function ChatAssistant({ onOpenPill, onRequestProposal, onOpenLog
 
   const explainAbout = async (question: string, topic: AboutTopic) => {
     push({ from: 'user', kind: 'text', text: question });
-    trackEvent('lari_question', { answer_type: 'sobre_o_lar_em_dia', topic });
+    trackEvent('lari_question', { answer_type: topic === 'human' ? 'atendimento_humano' : topic === 'roadmap' ? 'lista_de_evolucao' : 'sobre_o_lar_em_dia', topic });
     setChipMode('default');
     if (topic === 'benefits') {
       await botSays('Para eu mostrar o que muda para você: você é síndico(a)/subsíndico(a) ou morador(a)?', 600);
@@ -411,7 +538,11 @@ export default function ChatAssistant({ onOpenPill, onRequestProposal, onOpenLog
     setTyping(true);
     await wait(700);
     setTyping(false);
-    push({ from: 'bot', kind: 'about', topic });
+    // A pergunta digitada vai junto para o WhatsApp (atendimento e lista de evolução).
+    const typed = topic === 'human' || topic === 'roadmap' ? question : undefined;
+    push({ from: 'bot', kind: 'about', topic, question: typed });
+    // Ir para o time não conta como resposta útil, senão o convite viria logo depois.
+    if (topic !== 'human') await countUseful();
   };
 
   const chooseProfile = async (profile: Profile) => {
@@ -421,6 +552,7 @@ export default function ChatAssistant({ onOpenPill, onRequestProposal, onOpenLog
     await wait(600);
     setTyping(false);
     push({ from: 'bot', kind: 'about', topic: 'benefits', profile });
+    await countUseful();
   };
 
   const showAboutMenu = async () => {
@@ -431,6 +563,12 @@ export default function ChatAssistant({ onOpenPill, onRequestProposal, onOpenLog
 
   const ask = async (question: string) => {
     setChipMode('default');
+    const extra = detectExtraIntent(question);
+    if (extra?.type === 'human') { await explainAbout(question, 'human'); return; }
+    if (extra?.type === 'howto') { await showHowTo(extra.guide, question); return; }
+    if (extra?.type === 'faq') { await showFaq(extra.faq, question); return; }
+    if (extra?.type === 'roadmap') { await explainAbout(question, 'roadmap'); return; }
+    if (extra?.type === 'compare') { await explainAbout(question, 'compare'); return; }
     const topic = detectLarEmDiaIntent(question);
     if (topic === 'security') {
       // Pergunta específica ("vocês vendem meus dados?") vai direto à resposta.
@@ -449,7 +587,7 @@ export default function ChatAssistant({ onOpenPill, onRequestProposal, onOpenLog
         setPendingQuestion(question);
         trackEvent('lari_question', { answer_type: 'sem_resposta', topic: 'sem_resposta' });
         await botSays('Ainda não tenho uma resposta com base legal para essa dúvida. 🤔', 200);
-        await botSays('Posso enviar sua pergunta para a nossa equipe. Se quiser ser avisado(a) da resposta, digite seu e-mail abaixo, ou toque em "Enviar sem e-mail".', 500);
+        await botSays('Posso enviar sua pergunta para a nossa equipe. Se quiser ser avisado(a) da resposta, digite seu e-mail abaixo, ou toque em "Enviar sem e-mail". Se preferir, fale direto com o time no WhatsApp.', 500);
         return;
       }
       const detailResponse = await fetch(`${API_BASE_URL}/pills/${encodeURIComponent(results[0].slug)}`);
@@ -457,6 +595,7 @@ export default function ChatAssistant({ onOpenPill, onRequestProposal, onOpenLog
       setTyping(false);
       push({ from: 'bot', kind: 'answer', pill, related: results.slice(1, 3) });
       trackEvent('lari_question', { answer_type: 'pilula', topic: pill.slug });
+      await countUseful();
     } catch {
       setTyping(false);
       await botSays('Tive um problema para buscar agora. Tente de novo em instantes.', 200);
@@ -480,7 +619,7 @@ export default function ChatAssistant({ onOpenPill, onRequestProposal, onOpenLog
   // Nesse caso quem rola é o onLayout da própria resposta (até o topo dela).
   const lastMessage = messages[messages.length - 1];
   useEffect(() => {
-    if (!open || ((lastMessage?.kind === 'answer' || lastMessage?.kind === 'about' || lastMessage?.kind === 'privacy') && !typing)) return;
+    if (!open || ((lastMessage?.kind === 'answer' || lastMessage?.kind === 'about' || lastMessage?.kind === 'privacy' || lastMessage?.kind === 'howto' || lastMessage?.kind === 'faq') && !typing)) return;
     setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 50);
   }, [messages, typing, open]);
 
@@ -507,7 +646,21 @@ export default function ChatAssistant({ onOpenPill, onRequestProposal, onOpenLog
               if (message.kind === 'about') {
                 return (
                   <View key={message.id} style={styles.botRow} onLayout={(event) => { if (message.id === lastMessage?.id) scrollRef.current?.scrollTo({ y: Math.max(event.nativeEvent.layout.y - 8, 0), animated: true }); }}>
-                    <AboutCard topic={message.topic} profile={message.profile} onFollowUp={(topic) => explainAbout(TOPIC_LABELS[topic], topic)} onOpenLogin={() => { setOpen(false); if (onOpenLogin) onOpenLogin(); else Linking.openURL(LOGIN_URL); }} onRequestProposal={onRequestProposal ? () => { setOpen(false); onRequestProposal(); } : undefined} onAskPrivacy={(index) => askPrivacy(index)} onOpenPrivacy={onOpenPrivacy ? () => { setOpen(false); onOpenPrivacy(); } : undefined} />
+                    <AboutCard topic={message.topic} profile={message.profile} question={message.question} onFollowUp={(topic) => explainAbout(TOPIC_LABELS[topic], topic)} onOpenLogin={() => { setOpen(false); if (onOpenLogin) onOpenLogin(); else Linking.openURL(LOGIN_URL); }} onRequestProposal={onRequestProposal ? () => { setOpen(false); onRequestProposal(); } : undefined} onAskPrivacy={(index) => askPrivacy(index)} onOpenPrivacy={onOpenPrivacy ? () => { setOpen(false); onOpenPrivacy(); } : undefined} />
+                  </View>
+                );
+              }
+              if (message.kind === 'howto') {
+                return (
+                  <View key={message.id} style={styles.botRow} onLayout={(event) => { if (message.id === lastMessage?.id) scrollRef.current?.scrollTo({ y: Math.max(event.nativeEvent.layout.y - 8, 0), animated: true }); }}>
+                    <HowToCard guide={message.guide} onAsk={(guide) => showHowTo(guide)} />
+                  </View>
+                );
+              }
+              if (message.kind === 'faq') {
+                return (
+                  <View key={message.id} style={styles.botRow} onLayout={(event) => { if (message.id === lastMessage?.id) scrollRef.current?.scrollTo({ y: Math.max(event.nativeEvent.layout.y - 8, 0), animated: true }); }}>
+                    <FaqCard faq={message.faq} onFollowUp={(topic) => explainAbout(TOPIC_LABELS[topic], topic)} />
                   </View>
                 );
               }
@@ -532,6 +685,8 @@ export default function ChatAssistant({ onOpenPill, onRequestProposal, onOpenLog
                           {pill.sources.map((source) => <Text key={source.label} style={styles.answerSource}>• {source.label}</Text>)}
                         </View>
                       ) : null}
+                      <Text style={styles.answerClosing}>{LEGAL_CLOSING}</Text>
+                      {PILL_HOOKS[pill.slug] ? <Text style={styles.answerHook}>{PILL_HOOKS[pill.slug]}</Text> : null}
                       <Pressable onPress={() => onOpenPill(pill.slug)}><Text style={styles.answerLink}>Ler a resposta completa →</Text></Pressable>
                       {related.length ? <Text style={styles.relatedLabel}>Veja também:</Text> : null}
                       {related.map((item) => <Pressable key={item.slug} onPress={() => onOpenPill(item.slug)}><Text style={styles.relatedLink}>{item.title}</Text></Pressable>)}
@@ -555,7 +710,12 @@ export default function ChatAssistant({ onOpenPill, onRequestProposal, onOpenLog
                 {pendingQuestion ? (
                   <>
                     <Pressable onPress={() => { push({ from: 'user', kind: 'text', text: 'Enviar sem e-mail' }); sendQuestionToTeam(pendingQuestion, ''); }} style={styles.chip}><Text style={styles.chipText}>Enviar sem e-mail</Text></Pressable>
+                    <WhatsAppChip label="Falar no WhatsApp" message={`${WHATSAPP_GREETING} ${pendingQuestion}`} strong={false} />
                     <Pressable onPress={() => { setPendingQuestion(null); botSays('Tudo bem! Se quiser, me pergunte outra coisa.', 300); }} style={styles.chip}><Text style={styles.chipText}>Não, obrigado(a)</Text></Pressable>
+                  </>
+                ) : chipMode === 'howto' ? (
+                  <>
+                    {HOW_TO_GUIDES.map((entry) => <Pressable key={entry.key} onPress={() => showHowTo(entry.key)} style={[styles.chip, styles.chipStrong]}><Text style={[styles.chipText, styles.chipStrongText]}>{entry.title}</Text></Pressable>)}
                   </>
                 ) : chipMode === 'about' ? (
                   <>
@@ -571,6 +731,7 @@ export default function ChatAssistant({ onOpenPill, onRequestProposal, onOpenLog
                     {TOPICS.map((topic) => <Pressable key={topic.label} onPress={() => ask(topic.query)} style={styles.chip}><Text style={styles.chipText}>{topic.label}</Text></Pressable>)}
                     <Pressable onPress={() => explainAbout('Quero saber sobre segurança e LGPD', 'security')} style={styles.chip}><Text style={styles.chipText}>🛡 Segurança e LGPD</Text></Pressable>
                     <Pressable onPress={() => explainAbout('Como entro no sistema?', 'login')} style={styles.chip}><Text style={styles.chipText}>Acessar o sistema</Text></Pressable>
+                    <Pressable onPress={showHowToMenu} style={styles.chip}><Text style={styles.chipText}>Como usar o sistema</Text></Pressable>
                     <Pressable onPress={showAboutMenu} style={[styles.chip, styles.chipStrong]}><Text style={[styles.chipText, styles.chipStrongText]}>Conhecer o Lar em Dia</Text></Pressable>
                   </>
                 )}
@@ -670,6 +831,13 @@ const styles = StyleSheet.create({
   chipText: { color: C.primary, fontWeight: '800', fontSize: 12.5 },
   chipStrong: { backgroundColor: C.primary, borderColor: C.primary },
   chipStrongText: { color: '#fff' },
+  chipWhatsApp: { backgroundColor: '#1FA855', borderColor: '#1FA855' },
+  roadmapDot: { color: C.violet, fontWeight: '900', fontSize: 14, lineHeight: 18.5 },
+  compareRow: { marginTop: 10 },
+  compareBefore: { color: C.muted, fontSize: 12.5, lineHeight: 18, marginTop: 2 },
+  compareAfter: { color: C.ink, fontSize: 13, lineHeight: 18.5, fontWeight: '700', marginTop: 2 },
+  answerHook: { color: C.primary, fontSize: 13, lineHeight: 19, fontWeight: '700', marginTop: 10 },
+  answerClosing: { color: C.muted, fontSize: 12, lineHeight: 17, fontStyle: 'italic', marginTop: 8 },
   footer: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, borderTopWidth: 1, borderTopColor: C.border, backgroundColor: C.surface },
   input: { flex: 1, minHeight: 44, borderWidth: 1.5, borderColor: C.border, borderRadius: 22, paddingHorizontal: 14, color: C.ink, fontSize: 14, backgroundColor: '#F8F9FD' },
   send: { width: 44, height: 44, borderRadius: 22, backgroundColor: C.primary, alignItems: 'center', justifyContent: 'center' },

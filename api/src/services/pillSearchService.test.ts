@@ -25,6 +25,14 @@ describe('pillSearchService', () => {
     expect(topSlug('o inquilino ou o proprietário paga a pintura da fachada?')).toBe('inquilino-ou-proprietario-quem-paga');
     expect(topSlug('quem paga o fundo de reserva?')).toBe('fundo-de-reserva');
     expect(topSlug('inquilino pode votar na assembleia?')).toBe('inquilino-pode-votar');
+    expect(topSlug('condominio deve pagar alguma taxa ou imposto ao governo em vias contabeis')).toBe('impostos-e-obrigacoes-fiscais-do-condominio');
+    expect(topSlug('o condomínio precisa recolher INSS dos funcionários?')).toBe('impostos-e-obrigacoes-fiscais-do-condominio');
+    expect(topSlug('condomínio paga imposto de renda sobre o aluguel da antena?')).toBe('impostos-e-obrigacoes-fiscais-do-condominio');
+    expect(topSlug('condomínio sem funcionário que só contrata empresa de limpeza paga imposto?')).toBe('impostos-e-obrigacoes-fiscais-do-condominio');
+    expect(topSlug('síndico e subsíndico isentos do boleto precisam recolher INSS?')).toBe('impostos-e-obrigacoes-fiscais-do-condominio');
+    expect(topSlug('a lei do silêncio começa às 22h?')).toBe('lei-do-silencio');
+    expect(topSlug('enquete no aplicativo vale como assembleia?')).toBe('enquete-vale-como-assembleia');
+    expect(topSlug('até quando pagar o décimo terceiro do porteiro?')).toBe('decimo-terceiro-dos-funcionarios');
   });
 
   it('não devolve nada para assunto fora da base', () => {

@@ -10,7 +10,7 @@ import { openCookiePreferences, trackConversion, trackEvent } from '../utils/ana
 import ChatAssistant from '../ui/ChatAssistant';
 import CookieConsent from '../ui/CookieConsent';
 import GameLauncher from '../ui/GameLauncher';
-import { BENEFITS, DATA_RIGHTS, DATA_WE_PROCESS, FEATURES, FEATURE_GROUPS, LEGAL_BASES, LGPD_ROLES, PRIVACY_EMAIL, PROFILES, RETENTION, SECURITY_PILLARS, Feature } from '../content/landingContent';
+import { BENEFITS, DATA_RIGHTS, DATA_WE_PROCESS, FEATURES, FEATURE_GROUPS, INSTAGRAM_HANDLE, INSTAGRAM_URL, LEGAL_BASES, LGPD_ROLES, PRIVACY_EMAIL, PROFILES, RETENTION, SECURITY_PILLARS, WHATSAPP_DISPLAY, whatsappUrl, Feature } from '../content/landingContent';
 
 // Sistema visual próprio da landing: paleta sofisticada (índigo/violeta),
 // cantos arredondados generosos e sombra suave discreta — deliberadamente
@@ -794,9 +794,9 @@ export default function Landing({ navigation, route }: any) {
           <View style={styles.footerBottom}>
             <Text style={styles.footerLegal}>Lar em Dia Tecnologia Ltda. · Todos os direitos reservados · {new Date().getFullYear()}</Text>
             <View style={styles.footerSocial}>
-              <Text style={styles.footerSocialIcon}>◎</Text>
-              <Text style={styles.footerSocialIcon}>▤</Text>
-              <Text style={styles.footerSocialIcon}>✉</Text>
+              <Pressable onPress={() => { trackEvent('social_click', { network: 'instagram' }); Linking.openURL(INSTAGRAM_URL); }} accessibilityRole="link" accessibilityLabel={`Instagram ${INSTAGRAM_HANDLE}`}><Text style={styles.footerSocialLink}>Instagram {INSTAGRAM_HANDLE}</Text></Pressable>
+              <Pressable onPress={() => { trackEvent('social_click', { network: 'whatsapp' }); Linking.openURL(whatsappUrl('Olá! Vim pelo site do Lar em Dia.')); }} accessibilityRole="link" accessibilityLabel={`WhatsApp ${WHATSAPP_DISPLAY}`}><Text style={styles.footerSocialLink}>WhatsApp {WHATSAPP_DISPLAY}</Text></Pressable>
+              <Pressable onPress={() => handleFooterLink('Contato')} accessibilityRole="link" accessibilityLabel="E-mail"><Text style={styles.footerSocialLink}>E-mail</Text></Pressable>
             </View>
           </View>
         </View>
@@ -1082,6 +1082,7 @@ const styles = StyleSheet.create({
   footerEmail: { color: '#C7CCFF', fontSize: 12.5, lineHeight: 18, fontWeight: '800', textDecorationLine: 'underline', marginTop: 4 },
   footerBottom: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginTop: 44, paddingTop: 22, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.1)' },
   footerLegal: { color: '#7A8296', fontSize: 12, fontWeight: '500' },
-  footerSocial: { flexDirection: 'row', gap: 14 },
+  footerSocial: { flexDirection: 'row', flexWrap: 'wrap', gap: 18 },
+  footerSocialLink: { color: '#C7CCFF', fontSize: 12.5, fontWeight: '800' },
   footerSocialIcon: { color: '#9AA3B5', fontSize: 15 },
 });
