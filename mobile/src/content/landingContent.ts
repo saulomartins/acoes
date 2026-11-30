@@ -107,6 +107,79 @@ export const PRIVACY_FAQ = [
   { question: 'E se acontecer um incidente de segurança?', answer: 'A LGPD (art. 48) obriga a avisar o condomínio e, quando houver risco relevante, a Autoridade Nacional de Proteção de Dados (ANPD) e as pessoas afetadas. É o que fazemos: identificar, conter, registrar e avisar quem precisa saber.' },
 ];
 
+// ---------- Contato e atendimento ----------
+// Canais públicos do Lar em Dia (landing e Lari). Atendimento humano é pelo
+// WhatsApp; e-mail continua para privacidade e contato formal.
+export const WHATSAPP_NUMBER = '5531992156235';
+export const WHATSAPP_DISPLAY = '(31) 99215-6235';
+export const whatsappUrl = (message?: string) => `https://wa.me/${WHATSAPP_NUMBER}${message ? `?text=${encodeURIComponent(message)}` : ''}`;
+export const INSTAGRAM_HANDLE = '@gestaolaremdia';
+export const INSTAGRAM_URL = 'https://www.instagram.com/gestaolaremdia/';
+
+// ---------- Lari: perguntas de quem está avaliando ----------
+// Só o que o sistema faz hoje (conferido no manual do síndico em 30/11/2026).
+// Fidelidade, cancelamento, teste grátis e prazo de implantação NÃO têm
+// resposta aqui de propósito: a Lari passa para o time (WhatsApp).
+export type FaqKey = 'prestacao' | 'administradora' | 'instalar';
+export const EVALUATION_FAQ: Array<{ key: FaqKey; question: string; answer: string }> = [
+  { key: 'prestacao', question: 'O sistema faz a prestação de contas sozinho?', answer: 'Sozinho, não: quem monta é o síndico ou o subsíndico. Mas ele ajuda bastante: importa o PDF do extrato bancário, preenche os recebimentos a partir dos boletos e guarda a nota e o comprovante de cada despesa. Síndico, subsíndico e, se o condomínio usar, o conselho fiscal homologam, e os moradores consultam pelo app.' },
+  { key: 'administradora', question: 'Substitui a administradora?', answer: 'A administradora cuida de contabilidade e jurídico. O Lar em Dia é a ferramenta do dia a dia do síndico: cobrança, avisos, prestação de contas, reservas e enquetes. Muitos condomínios usam os dois.' },
+  { key: 'instalar', question: 'Preciso instalar alguma coisa?', answer: 'Não. Síndico e subsíndico fazem a gestão pelo navegador, em gestaolaremdia.com, no computador ou no celular. O morador usa o app Android da Google Play ou o navegador no iPhone.' },
+];
+
+// O que ainda não existe: a Lari responde "está na nossa lista de evolução".
+export const ROADMAP_ITEMS = [
+  'Convocação de assembleia e assembleia virtual dentro do sistema',
+  'Previsão orçamentária',
+  'App para iPhone na App Store (hoje o morador usa pelo navegador)',
+];
+
+// ---------- Lari: "como faço?" ----------
+// Nomes de menu exatamente como aparecem na versão web (ResponsiveShell) e no
+// manual do síndico (api/src/assets/help/sindico.html). Mudou a tela, mude aqui.
+export type HowToKey = 'cobranca' | 'aviso' | 'prestacao' | 'reserva' | 'enquete' | 'relato';
+export const HOW_TO_GUIDES: Array<{ key: HowToKey; title: string; steps: string[] }> = [
+  { key: 'cobranca', title: 'Como envio a cobrança do mês?', steps: ['No menu, abra Financeiro → Configurar e enviar.', 'Escolha o mês de referência, selecione as pessoas e toque em "Validar competência" para ver pendências.', 'Toque em "Criar lote mensal", depois em "Confirmar seleção para o banco" e "Gerar boletos no Banco Inter".', 'Cada morador recebe o boleto com Pix em "Meus boletos", com vencimento no dia que ele escolheu (10 ou 20).'] },
+  { key: 'aviso', title: 'Como publico um aviso e vejo quem leu?', steps: ['No menu, abra Comunidade → Avisos.', 'Escolha os destinatários (todo o condomínio ou uma pessoa), escreva o título e o texto.', 'Toque em "Enviar aviso".', 'No histórico de envios, veja quantos visualizaram, com data e hora de cada um.'] },
+  { key: 'prestacao', title: 'Como monto a prestação de contas?', steps: ['No menu, abra Financeiro → Prestação de contas e escolha o mês.', 'Use "Importar PDF" para trazer o extrato e "Preencher dados do mês" para os recebimentos dos boletos.', 'Confira as despesas e anexe a nota fiscal e o comprovante de cada uma.', 'Síndico, subsíndico e o conselho fiscal (se ativo) homologam. Os moradores consultam pelo app.'] },
+  { key: 'reserva', title: 'Como aprovo uma reserva do salão?', steps: ['No menu, abra Comunidade → Reservas.', 'Os pedidos aparecem como "Aguardando aprovação" na agenda.', 'Toque em "Aprovar" ou em "Rejeitar com justificativa".', 'O morador recebe a resposta por notificação.'] },
+  { key: 'enquete', title: 'Como crio uma enquete?', steps: ['No menu, abra Comunidade → Enquetes e crie a enquete com a pergunta e as opções.', 'Defina quando ela encerra (data e hora) ou encerre manualmente depois.', 'Toque em "Publicar": os moradores recebem uma notificação.', 'Você acompanha os votos em tempo real. Os moradores veem o resultado quando a enquete encerra.'] },
+  { key: 'relato', title: 'Como o morador registra um relato?', steps: ['No app, o morador abre Relatos e descreve o problema, escolhendo a categoria (reclamação, manutenção, sugestão…).', 'O síndico vê o relato em Comunidade → Relatos e responde por ali.', 'O morador é notificado a cada resposta e mudança de situação, até o relato ser resolvido.'] },
+];
+
+// ---------- Lari: gancho de cada pílula com o sistema ----------
+// Uma frase no fim da resposta jurídica, ligando a regra a uma função que
+// existe hoje. Chave = slug da pílula (api/src/content/pills.ts). Pílula sem
+// gancho aqui simplesmente não mostra a frase.
+export const PILL_HOOKS: Record<string, string> = {
+  'multa-e-juros-por-atraso': 'No Lar em Dia, multa e juros são configurados uma vez e aplicados em toda cobrança.',
+  'cobranca-de-inadimplentes': 'No Lar em Dia, você acompanha os débitos por unidade e registra acordos, sem expor ninguém.',
+  'inadimplente-pode-votar': 'No Lar em Dia, a gestão de débitos mostra na hora quem está quite.',
+  'convocacao-e-quorum-de-assembleia': 'No Lar em Dia, o edital pode ir como aviso com confirmação de leitura, e a prova fica guardada.',
+  'barulho-e-condomino-antissocial': 'No Lar em Dia, ocorrências e notificações ficam registradas, com prazo de defesa para o morador.',
+  'animais-no-condominio': 'No Lar em Dia, você divulga as regras de convivência em aviso e vê quem leu.',
+  'prestacao-de-contas-e-deveres-do-sindico': 'No Lar em Dia, a prestação é montada no sistema, com comprovantes e homologação do conselho.',
+  'rateio-das-despesas': 'No Lar em Dia, o valor de cada tipo de unidade é cadastrado uma vez e vai direto para a cobrança.',
+  'como-calcular-a-taxa-condominial': 'No Lar em Dia, o valor de cada tipo de unidade é cadastrado uma vez e vai direto para a cobrança.',
+  'custo-de-obras-e-rateio-extra': 'No Lar em Dia, a cobrança extra pode ser parcelada e somada ao boleto do mês.',
+  'inquilino-ou-proprietario-quem-paga': 'No Lar em Dia, a cobrança e os débitos ficam organizados por unidade, com o responsável definido.',
+  'fundo-de-reserva': 'No Lar em Dia, receitas e despesas aparecem na prestação de contas que os moradores consultam.',
+  'impostos-e-obrigacoes-fiscais-do-condominio': 'No Lar em Dia, guias e notas ficam anexadas a cada despesa da prestação de contas.',
+  'lei-do-silencio': 'No Lar em Dia, o morador registra o relato pelo app e o síndico acompanha cada caso.',
+  'enquete-vale-como-assembleia': 'No Lar em Dia, a enquete ajuda a ouvir o prédio antes da assembleia.',
+  'decimo-terceiro-dos-funcionarios': 'No Lar em Dia, a despesa e o comprovante entram na prestação de contas do mês.',
+};
+
+// ---------- Lari: comparação honesta ----------
+// Sem citar concorrente pelo nome.
+export const COMPARISON_ROWS = [
+  { task: 'Cobrança', before: 'Boleto um a um e conferência manual, ou cobrança exposta no grupo', after: 'Boleto e Pix para todas as unidades de uma vez' },
+  { task: 'Avisos', before: 'Papel no elevador ou mensagem perdida no grupo', after: 'Aviso com confirmação de quem leu' },
+  { task: 'Prestação de contas', before: 'Comprovantes soltos em pasta ou foto de nota no grupo', after: 'Montada no sistema, com comprovantes e homologação' },
+  { task: 'Reservas', before: 'Caderno na portaria e conflito de datas', after: 'Agenda com aprovação' },
+  { task: 'Histórico', before: 'Depende de quem guardou, e se perde ao trocar de celular', after: 'Tudo registrado no sistema' },
+];
+
 export const PROFILES = [
   { key: 'sindicos', label: 'Síndicos e subsíndicos', icon: '🏢', bullets: ['Painel único com financeiro, comunicação e relatos dos moradores', 'Prestação de contas pronta todo mês, sem planilha, homologada por você, o subsíndico e o conselho fiscal', 'Edite, negocie ou quite débitos antigos direto pelo sistema'] },
   { key: 'moradores', label: 'Moradores', icon: '🏠', bullets: ['Acompanham os próprios boletos e o histórico de pagamentos', 'Recebem avisos com confirmação de leitura, sem grupo lotado', 'Abrem relatos e acompanham a resposta da administração'] },
