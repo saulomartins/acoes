@@ -74,10 +74,11 @@ const TOPIC_LABELS: Record<Exclude<AboutTopic, 'independence' | 'roadmap' | 'dem
   security: 'Segurança e LGPD',
   compare: 'Por que não planilha ou WhatsApp?',
   human: 'Falar com o time',
+  contact: 'Contato e Instagram',
 };
 type LabeledTopic = keyof typeof TOPIC_LABELS;
 // Menu de "Conhecer o Lar em Dia" e atalhos no fim de cada cartão.
-const MENU_TOPICS: LabeledTopic[] = ['features', 'benefits', 'compare', 'security', 'hiring', 'mobileApp', 'login'];
+const MENU_TOPICS: LabeledTopic[] = ['features', 'benefits', 'compare', 'security', 'hiring', 'mobileApp', 'login', 'contact'];
 const FOLLOW_UPS: Record<AboutTopic, LabeledTopic[]> = {
   features: ['benefits', 'compare', 'hiring'],
   benefits: ['features', 'hiring'],
@@ -90,6 +91,7 @@ const FOLLOW_UPS: Record<AboutTopic, LabeledTopic[]> = {
   human: ['features', 'hiring'],
   compare: ['features', 'hiring'],
   demo: [],
+  contact: ['features', 'hiring'],
 };
 
 // Convite para a demonstração depois de N respostas úteis (uma vez por conversa).
@@ -231,6 +233,18 @@ const AboutCard = ({ topic, profile, question, onFollowUp, onRequestProposal, on
           <View style={styles.salesActions}>
             <WhatsAppChip message={question ? `${WHATSAPP_GREETING} ${question}` : undefined} />
             <Pressable onPress={() => Linking.openURL(`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent('Contato pelo site do Lar em Dia')}`)} style={styles.chip}><Text style={styles.chipText}>Prefiro e-mail</Text></Pressable>
+          </View>
+        </>
+      ) : null}
+
+      {topic === 'contact' ? (
+        <>
+          <Text style={styles.answerTitle}>Fale com o Lar em Dia</Text>
+          <Text style={styles.answerText}>Tem, sim! Estamos no Instagram <Text style={styles.bold}>{INSTAGRAM_HANDLE}</Text>, com dicas de gestão do condomínio. Para falar com o time, é pelo WhatsApp <Text style={styles.bold}>{WHATSAPP_DISPLAY}</Text> ou pelo e-mail {CONTACT_EMAIL}.</Text>
+          <View style={styles.salesActions}>
+            <Pressable onPress={() => { trackEvent('lari_instagram'); Linking.openURL(INSTAGRAM_URL); }} style={[styles.chip, styles.chipStrong]}><Text style={[styles.chipText, styles.chipStrongText]}>Abrir o Instagram</Text></Pressable>
+            <WhatsAppChip />
+            <Pressable onPress={() => Linking.openURL(`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent('Contato pelo site do Lar em Dia')}`)} style={styles.chip}><Text style={styles.chipText}>Mandar e-mail</Text></Pressable>
           </View>
         </>
       ) : null}
@@ -564,6 +578,7 @@ export default function ChatAssistant({ onOpenPill, onRequestProposal, onOpenLog
   const ask = async (question: string) => {
     setChipMode('default');
     const extra = detectExtraIntent(question);
+    if (extra?.type === 'contact') { await explainAbout(question, 'contact'); return; }
     if (extra?.type === 'human') { await explainAbout(question, 'human'); return; }
     if (extra?.type === 'howto') { await showHowTo(extra.guide, question); return; }
     if (extra?.type === 'faq') { await showFaq(extra.faq, question); return; }
@@ -607,6 +622,13 @@ export default function ChatAssistant({ onOpenPill, onRequestProposal, onOpenLog
     if (!text || typing) return;
     setInput('');
     if (pendingQuestion) {
+      // Sem "@" não é uma tentativa de e-mail: a pessoa mudou de assunto
+      // ("tem Instagram?"). Larga a pergunta pendente e responde a nova.
+      if (!text.includes('@')) {
+        setPendingQuestion(null);
+        ask(text);
+        return;
+      }
       push({ from: 'user', kind: 'text', text });
       if (!isValidEmail(text.toLowerCase())) { botSays('Esse e-mail não parece válido. Confira, ou toque em "Enviar sem e-mail".', 300); return; }
       sendQuestionToTeam(pendingQuestion, text.toLowerCase());

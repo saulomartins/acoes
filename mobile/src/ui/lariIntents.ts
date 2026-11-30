@@ -6,7 +6,7 @@ import { PRIVACY_FAQ, type FaqKey, type HowToKey } from '../content/landingConte
 export type { FaqKey, HowToKey };
 export const normalize = (text: string) => text.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
-export type AboutTopic = 'hiring' | 'features' | 'benefits' | 'independence' | 'login' | 'mobileApp' | 'security' | 'roadmap' | 'human' | 'compare' | 'demo';
+export type AboutTopic = 'hiring' | 'features' | 'benefits' | 'independence' | 'login' | 'mobileApp' | 'security' | 'roadmap' | 'human' | 'compare' | 'demo' | 'contact';
 
 const MENTIONS_PRODUCT = /(lar ?em ?dia|\bsistema\b|aplicativo|\bapp\b|software|plataforma|\bvoces\b)/;
 
@@ -15,10 +15,14 @@ const MENTIONS_PRODUCT = /(lar ?em ?dia|\bsistema\b|aplicativo|\bapp\b|software|
 // e erro não podem cair numa resposta automática). Termos que também aparecem
 // em assunto jurídico ("desconto de pontualidade", "contrato de aluguel",
 // "quanto tempo leva a cobrança") só contam junto com uma menção ao produto.
-export type ExtraIntent = { type: 'human' } | { type: 'howto'; guide: HowToKey } | { type: 'faq'; faq: FaqKey } | { type: 'roadmap' } | { type: 'compare' };
+export type ExtraIntent = { type: 'contact' } | { type: 'human' } | { type: 'howto'; guide: HowToKey } | { type: 'faq'; faq: FaqKey } | { type: 'roadmap' } | { type: 'compare' };
+
+// "Tem Instagram?", "qual o WhatsApp?", "telefone para contato" → cartão de
+// contato. "grupo de WhatsApp" é comparação, não pedido de contato.
+const CONTACT_PATTERN = /(instagram|\binsta\b|redes? socia|facebook|tiktok|youtube|telefone|\bcontato\b|\bfone\b|(qual|tem|o|seu|numero (do|de)) (o )?(whatsapp|whats|zap)\b|(chamar|falar) (no|pelo) (whatsapp|whats|zap)|e-?mail (de|para) contato|qual (o )?(e-?mail|endereco)|onde (voces )?ficam|como (falo|entro em contato) com voces)/;
 
 const COMPARE_PATTERN = /(planilha|caderno|grupo (de|do|no) (whats|zap)|continuar como|ficar como (esta|estou)|por que (eu )?(deveria )?(mudar|trocar|sair))/;
-const ALWAYS_HUMAN = /(fidelidade|teste gratis|periodo (de )?teste|testar (de )?graca|falar com (um |uma |o |a |algum |alguma )?(humano|atendente|pessoa|equipe|time|suporte|alguem)|atendimento humano|\batendente\b|suporte tecnico|(deu|dando|da) erro|\bbug\b|travou|travando|nao carrega|nao (esta )?funciona|cobranca errada|boleto errado|cancel\w* (o |a |minha |nossa )?(sistema|assinatura|plano)|cancelamento (do|da) (sistema|assinatura|plano)|(numero|contato) (do|de) whatsapp|(chamar|falar) (no|pelo) whatsapp)/;
+const ALWAYS_HUMAN = /(fidelidade|teste gratis|periodo (de )?teste|testar (de )?graca|falar com (um |uma |o |a |algum |alguma )?(humano|atendente|pessoa|equipe|time|suporte|alguem)|atendimento humano|\batendente\b|suporte tecnico|(deu|dando|da) erro|\bbug\b|travou|travando|nao carrega|nao (esta )?funciona|cobranca errada|boleto errado|cancel\w* (o |a |minha |nossa )?(sistema|assinatura|plano)|cancelamento (do|da) (sistema|assinatura|plano))/;
 const HUMAN_WITH_PRODUCT = /(desconto|nota fiscal|\bgratis\b|de graca|implanta|quanto tempo (leva|demora)|contrato|cancelamento|cancelar)/;
 const HOWTO_VERB = /\b(envi\w*|emit\w*|ger(o|ar|a)|public\w*|mand\w*|cri(o|ar|a)|mont\w*|aprov\w*|registr\w*|abr(o|ir|e)|lanc\w*|fa(co|zer|z))\b/;
 const HOWTO_OBJECTS: Array<[RegExp, HowToKey]> = [
@@ -34,6 +38,7 @@ export const detectExtraIntent = (text: string): ExtraIntent | null => {
   const value = normalize(text);
   const mentionsProduct = MENTIONS_PRODUCT.test(value) || /(assinatura|mensalidade|\bplanos?\b)/.test(value);
   if (COMPARE_PATTERN.test(value) && !ALWAYS_HUMAN.test(value)) return { type: 'compare' };
+  if (CONTACT_PATTERN.test(value) && !ALWAYS_HUMAN.test(value)) return { type: 'contact' };
   if (ALWAYS_HUMAN.test(value) || (mentionsProduct && HUMAN_WITH_PRODUCT.test(value))) return { type: 'human' };
   if (/\b(como|onde)\b/.test(value) && HOWTO_VERB.test(value)) {
     const match = HOWTO_OBJECTS.find(([pattern]) => pattern.test(value));
