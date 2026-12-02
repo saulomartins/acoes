@@ -534,6 +534,35 @@ create table if not exists debt_agreement_installments (
 
 alter table debt_agreement_installments add column if not exists cancellation_reason text;
 
+-- Pagamento feito no boleto da parcela errada (ex.: morador pagou a parcela
+-- 11/2028 em vez da 11/2026). O status de cada boleto vem do Inter e é
+-- regravado a cada sincronismo, então "marcar como pago" à mão não se sustenta:
+-- a correção troca qual boleto está ligado a cada parcela. A parcela devida
+-- passa a apontar para o boleto pago; a parcela adiantada fica sem boleto e é
+-- reemitida pelo fluxo normal de emissão, no vencimento original — o acordo
+-- termina na mesma data. O boleto substituído (em aberto no banco) é retirado
+-- da dívida e o síndico o cancela no Inter. Comprovante vai para o Drive do
+-- condomínio.
+create table if not exists debt_agreement_payment_corrections (
+  id uuid primary key default gen_random_uuid(),
+  condominium_id uuid not null references condominiums(id) on delete cascade,
+  agreement_id uuid not null references debt_agreements(id) on delete cascade,
+  paid_invoice_id uuid not null references invoices(id) on delete restrict,
+  from_installment_id uuid not null references debt_agreement_installments(id) on delete cascade,
+  to_installment_id uuid not null references debt_agreement_installments(id) on delete cascade,
+  from_installment_number integer not null,
+  to_installment_number integer not null,
+  replaced_invoice_id uuid references invoices(id) on delete set null,
+  reason text not null,
+  receipt_file_name text,
+  receipt_mime_type text,
+  receipt_file_size integer,
+  receipt_drive_file_id text,
+  created_by uuid references users(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+create index if not exists debt_agreement_payment_corrections_agreement_idx on debt_agreement_payment_corrections(agreement_id, created_at desc);
+
 create table if not exists debt_communications (
   id uuid primary key default gen_random_uuid(),
   condominium_id uuid not null references condominiums(id) on delete cascade,
