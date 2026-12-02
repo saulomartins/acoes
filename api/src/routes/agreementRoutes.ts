@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import { Router } from 'express';
+import multer from 'multer';
 import { authenticate, authorize } from '../middleware/auth';
 import { requireFeature } from '../middleware/requireFeature';
 import { asyncHandler } from '../middleware/asyncHandler';
@@ -12,8 +13,12 @@ import { getBillingRules, calculateLateFee } from '../services/lateFeeService';
 import { notifyNewInvoice } from '../services/invoiceReminderService';
 import { logAudit } from '../services/auditService';
 import { getOwnedUnitIds } from '../services/unitOwnershipService';
+import { findOrCreateMonthFolder, uploadDriveFile, downloadDriveFile, deleteDriveFile } from '../services/googleDriveService';
+import { DRIVE_REQUIRED_MESSAGE } from '../services/driveMigrationService';
 
 const router = Router();
+const receiptUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
+const RECEIPT_MIME_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];
 router.use(authenticate);
 router.use(requireFeature('historico_acordos'));
 
@@ -86,6 +91,12 @@ const overdueAlertsColumn = `(case when a.status in ('accepted','active','at_ris
     select 'parcela',pv.due_date,pv.amount_cents from debt_agreement_installments pp join invoices pv on pv.id=pp.invoice_id where pp.agreement_id=a.id and pv.status not in ('paid','canceled') and pv.due_date<current_date
   ) x) else '[]'::jsonb end) overdue_alerts`;
 
+// Correções de pagamento em parcela errada (POST /:id/payment-corrections).
+// replacedInvoiceStatus permite à tela lembrar o síndico de cancelar no Inter o
+// boleto substituído enquanto ele continuar em aberto no banco.
+const paymentCorrectionsColumn = `(select coalesce(jsonb_agg(jsonb_build_object('id',pc.id,'fromNumber',pc.from_installment_number,'toNumber',pc.to_installment_number,'reason',pc.reason,'receiptFileName',pc.receipt_file_name,'receiptMimeType',pc.receipt_mime_type,'createdAt',pc.created_at,'createdBy',coalesce(pcu.full_name,pcu.username),'replacedInvoiceStatus',pri.status) order by pc.created_at desc),'[]')
+    from debt_agreement_payment_corrections pc left join users pcu on pcu.id=pc.created_by left join invoices pri on pri.id=pc.replaced_invoice_id where pc.agreement_id=a.id) payment_corrections`;
+
 const recipientsFor = async (condominiumId: string, debtorUserId: string, unitId?: string | null) => {
   const result = await query<{ id: string }>(`select id from users where condominium_id=$1 and login_enabled=true and (id=$2 or ($3::uuid is not null and unit_id=$3))`, [condominiumId, debtorUserId, unitId || null]);
   return result.rows.map(row => row.id);
@@ -113,6 +124,14 @@ router.get('/', asyncHandler(async (req, res) => {
      join invoices i on i.id = p.invoice_id
      join debt_agreements a on a.id = p.agreement_id
      where a.condominium_id = $1 and i.external_id is not null
+       and i.status not in ('paid','canceled')
+     union
+     -- Boleto substituído numa correção de pagamento: saiu da parcela, mas
+     -- continua sendo conferido até o síndico cancelá-lo no Inter, para o
+     -- aviso "cancele no banco" sumir sozinho.
+     select i.id, i.condominium_id, i.external_id, i.provider_situation, i.provider_situation_at from debt_agreement_payment_corrections c
+     join invoices i on i.id = c.replaced_invoice_id
+     where c.condominium_id = $1 and i.external_id is not null
        and i.status not in ('paid','canceled')`,
     [condominiumId]
   );
@@ -138,7 +157,7 @@ router.get('/', asyncHandler(async (req, res) => {
   // Depois da conferência, para a última parcela paga já quitar o acordo.
   await query(`update debt_agreements a set status='settled',settled_at=now(),updated_at=now() where a.condominium_id=$1 and a.status='active' and exists(select 1 from debt_agreement_installments p where p.agreement_id=a.id) and not exists(select 1 from debt_agreement_installments p left join invoices i on i.id=p.invoice_id where p.agreement_id=a.id and (p.invoice_id is null or i.status<>'paid'))`, [condominiumId]);
 
-  const result = await query<any>(`select a.*,coalesce(u.full_name,u.username) debtor_name,${judicialColumns},${legacyColumn},${overdueAlertsColumn},
+  const result = await query<any>(`select a.*,coalesce(u.full_name,u.username) debtor_name,${judicialColumns},${legacyColumn},${overdueAlertsColumn},${paymentCorrectionsColumn},
       coalesce(nullif(concat_ws(' - ',b.name,un.number),''),u.unit,'Sem apartamento') apartment,
       coalesce(jsonb_agg(distinct jsonb_build_object('invoiceId',ai.invoice_id,'referenceMonth',coalesce(oi.reference_month,oi.due_date),'dueDate',oi.due_date,'principalCents',ai.principal_cents,'fineCents',ai.fine_cents,'interestCents',ai.interest_cents,'frozenTotalCents',ai.frozen_total_cents,'frozenAt',ai.frozen_at)) filter(where ai.invoice_id is not null),'[]') items,
       coalesce(jsonb_agg(distinct jsonb_build_object('id',p.id,'number',p.installment_number,'amountCents',p.amount_cents,'dueDate',p.due_date,'invoiceId',p.invoice_id,'status',pi.status,'canceledAt',p.canceled_at,'cancellationReason',p.cancellation_reason)) filter(where p.id is not null),'[]') installments
@@ -686,6 +705,137 @@ router.delete('/:id/installments/:installmentId', authorize('sindico', 'subsindi
 
   await logAudit(req, 'historico_acordos', 'deleted', `Cancelou uma parcela do acordo ${agreementId.slice(0, 8).toUpperCase()}: ${reason}`, { entityId: agreementId });
   return res.json({ message: 'Parcela cancelada.' });
+}));
+
+// Pagamento feito no boleto da parcela errada (ex.: pagou a parcela 11/2028 em
+// vez da 11/2026). Ver o comentário de debt_agreement_payment_corrections em
+// schema.sql: troca as ligações parcela→boleto em vez de mexer no status do
+// boleto (que vem do Inter). A parcela devida (to) recebe o boleto pago; a
+// parcela adiantada (from) fica sem boleto e volta para "Aguardando emissão",
+// com o mesmo vencimento — o acordo continua terminando na mesma data. Os
+// valores das duas parcelas também são trocados, para a soma do acordo não
+// mudar quando a última parcela tem centavos de arredondamento.
+router.post('/:id/payment-corrections', authorize('sindico', 'subsindico'), receiptUpload.single('file'), asyncHandler(async (req, res) => {
+  const condominiumId = req.user?.condominiumId as string;
+  const agreementId = String(req.params.id || '');
+  const fromInstallmentId = String(req.body?.fromInstallmentId || '');
+  const toInstallmentId = String(req.body?.toInstallmentId || '');
+  const reason = String(req.body?.reason || '').trim();
+  if (!fromInstallmentId || !toInstallmentId) return res.status(400).json({ message: 'Informe a parcela que foi paga e a parcela que era devida.' });
+  if (fromInstallmentId === toInstallmentId) return res.status(400).json({ message: 'Escolha duas parcelas diferentes.' });
+  if (!reason) return res.status(400).json({ message: 'Informe o motivo da correção.' });
+  if (reason.length > 1000) return res.status(400).json({ message: 'O motivo deve ter no máximo 1000 caracteres.' });
+  if (req.file && !RECEIPT_MIME_TYPES.includes(req.file.mimetype)) return res.status(400).json({ message: 'Envie o comprovante em JPG, PNG, WEBP ou PDF de até 10 MB.' });
+
+  const agreementResult = await query<any>(`select a.*,c.google_drive_folder_id from debt_agreements a join condominiums c on c.id=a.condominium_id where a.id=$1 and a.condominium_id=$2`, [agreementId, condominiumId]);
+  const agreement = agreementResult.rows[0];
+  if (!agreement) return res.status(404).json({ message: 'Acordo não encontrado.' });
+  if (!['accepted', 'active', 'at_risk'].includes(agreement.status)) return res.status(409).json({ message: 'Só é possível corrigir pagamentos de um acordo aceito ou ativo.' });
+
+  const installmentRows = async (client: { query: (text: string, params?: unknown[]) => Promise<any> }, lock: boolean) => (await client.query(
+    `select p.*, i.status invoice_status, i.paid_at invoice_paid_at, i.debt_excluded_at invoice_debt_excluded_at from debt_agreement_installments p
+     left join invoices i on i.id=p.invoice_id
+     where p.agreement_id=$1 and p.id = any($2::uuid[])${lock ? ' for update of p' : ''}`,
+    [agreementId, [fromInstallmentId, toInstallmentId]],
+  )).rows as any[];
+  const validate = (rows: any[]) => {
+    const from = rows.find(row => row.id === fromInstallmentId);
+    const to = rows.find(row => row.id === toInstallmentId);
+    if (!from || !to) return { error: 'Parcela não encontrada neste acordo.' };
+    if (from.canceled_at || to.canceled_at) return { error: 'Não é possível usar uma parcela cancelada.' };
+    if (!from.invoice_id || from.invoice_status !== 'paid') return { error: `A parcela ${from.installment_number} não tem boleto pago.` };
+    if (to.invoice_id && to.invoice_status === 'paid') return { error: `A parcela ${to.installment_number} já está paga.` };
+    return { from, to };
+  };
+  const precheck = validate(await installmentRows({ query }, false));
+  if ('error' in precheck) return res.status(409).json({ message: precheck.error });
+
+  const code = agreementId.slice(0, 8).toUpperCase();
+  const label = (row: any) => `parcela ${row.installment_number} (venc. ${isoDate(row.due_date).split('-').reverse().join('/')})`;
+
+  // Comprovante no Drive antes da transação; se a transação falhar, o arquivo
+  // é apagado para não sobrar órfão.
+  let driveFileId: string | null = null;
+  if (req.file) {
+    if (!agreement.google_drive_folder_id) return res.status(400).json({ message: DRIVE_REQUIRED_MESSAGE });
+    try {
+      const folderId = await findOrCreateMonthFolder(agreement.google_drive_folder_id, isoDate(new Date()));
+      const fileName = `Acordo ${code} - comprovante parcela ${precheck.to.installment_number} paga no boleto da parcela ${precheck.from.installment_number} - ${req.file.originalname}`;
+      driveFileId = await uploadDriveFile(folderId, fileName, req.file.mimetype, req.file.buffer);
+    } catch (error: any) {
+      return res.status(502).json({ message: error?.message || 'Falha ao enviar o comprovante para o Google Drive.' });
+    }
+  }
+
+  let outcome: { from: any; to: any; replacedOpen: boolean };
+  try {
+    outcome = await withTransaction(async client => {
+      const checked = validate(await installmentRows(client, true));
+      if ('error' in checked) throw Object.assign(new Error(checked.error), { status: 409 });
+      const { from, to } = checked;
+      const replacedInvoiceId: string | null = to.invoice_id || null;
+      await client.query(`update debt_agreement_installments set invoice_id=$1,amount_cents=$2 where id=$3`, [from.invoice_id, from.amount_cents, to.id]);
+      await client.query(`update debt_agreement_installments set invoice_id=null,amount_cents=$1 where id=$2`, [to.amount_cents, from.id]);
+      // Boleto da parcela devida que ficou sem uso: ainda em aberto no banco até
+      // o síndico cancelá-lo no Inter. Sai da dívida já, com o mesmo registro da
+      // retirada manual (debt_excluded_at + invoice_adjustments).
+      const replacedOpen = Boolean(replacedInvoiceId) && to.invoice_status !== 'canceled';
+      const replacedReason = `Substituído: o pagamento da ${label(to)} do acordo ${code} foi feito no boleto da ${label(from)}. Cancelar este boleto no banco.`;
+      if (replacedInvoiceId && replacedOpen && !to.invoice_debt_excluded_at) {
+        await client.query(
+          `insert into invoice_adjustments(invoice_id,condominium_id,type,previous_amount_cents,previous_due_date,previous_status,reason,created_by)
+           select id,condominium_id,'debt_excluded',amount_cents,due_date,status,$2,$3 from invoices where id=$1`,
+          [replacedInvoiceId, replacedReason, req.user?.id],
+        );
+        await client.query(`update invoices set debt_excluded_at=now(),debt_excluded_by=$2,debt_exclusion_reason=$3 where id=$1`, [replacedInvoiceId, req.user?.id, replacedReason]);
+      } else if (replacedInvoiceId && !replacedOpen) {
+        await client.query(`update invoices set cancellation_reason=coalesce(cancellation_reason,$2) where id=$1`, [replacedInvoiceId, replacedReason]);
+      }
+      await client.query(
+        `insert into debt_agreement_payment_corrections(condominium_id,agreement_id,paid_invoice_id,from_installment_id,to_installment_id,from_installment_number,to_installment_number,replaced_invoice_id,reason,receipt_file_name,receipt_mime_type,receipt_file_size,receipt_drive_file_id,created_by)
+         values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+        [condominiumId, agreementId, from.invoice_id, from.id, to.id, from.installment_number, to.installment_number, replacedInvoiceId, reason,
+          req.file?.originalname || null, req.file?.mimetype || null, req.file?.size || null, driveFileId, req.user?.id],
+      );
+      return { from, to, replacedOpen };
+    });
+  } catch (error: any) {
+    if (driveFileId) await deleteDriveFile(driveFileId).catch(() => {});
+    if (error?.status === 409) return res.status(409).json({ message: error.message });
+    throw error;
+  }
+
+  const { from, to, replacedOpen } = outcome;
+  const toDue = isoDate(to.due_date).split('-').reverse().join('/');
+  const fromDue = isoDate(from.due_date).split('-').reverse().join('/');
+  const body = `Identificamos que o pagamento da parcela ${to.installment_number} do acordo ${code} (vencimento ${toDue}) foi feito no boleto da parcela ${from.installment_number} (vencimento ${fromDue}). Para não haver prejuízo, o seu pagamento foi considerado como quitação da parcela ${to.installment_number}, sem multa nem juros${replacedOpen ? ', e o boleto que ficou em aberto será cancelado' : ''}. A parcela ${from.installment_number} volta a ficar em aberto e um novo boleto será emitido para o vencimento ${fromDue}. As demais condições do acordo continuam iguais. Qualquer dúvida, fale com a administração.`;
+  const recipients = await recipientsFor(condominiumId, agreement.debtor_user_id, agreement.unit_id);
+  await notify({ condominiumId, senderId: req.user?.id as string, recipients, title: 'Correção de pagamento do acordo', body });
+  for (const userId of recipients) await query(`insert into debt_communications(id,condominium_id,agreement_id,user_id,channel,message,status,created_by) values($1,$2,$3,$4,'app',$5,'sent',$6)`, [randomUUID(), condominiumId, agreementId, userId, body, req.user?.id]);
+  await logAudit(req, 'historico_acordos', 'updated', `Corrigiu pagamento no acordo ${code}: o boleto pago da ${label(from)} passou para a ${label(to)}${req.file ? ' (comprovante anexado)' : ''}. Motivo: ${reason}`, { entityId: agreementId });
+
+  return res.status(201).json({
+    replacedOpen,
+    message: replacedOpen
+      ? `Pagamento corrigido. Cancele no Inter o boleto antigo da parcela ${to.installment_number} e depois emita o novo boleto da parcela ${from.installment_number} em "Conferir valores e boletos".`
+      : `Pagamento corrigido. Emita o novo boleto da parcela ${from.installment_number} em "Conferir valores e boletos".`,
+  });
+}));
+
+router.get('/:id/payment-corrections/:correctionId/receipt', authorize('sindico', 'subsindico'), asyncHandler(async (req, res) => {
+  const result = await query<any>(
+    `select receipt_file_name, receipt_mime_type, receipt_drive_file_id from debt_agreement_payment_corrections where id=$1 and agreement_id=$2 and condominium_id=$3`,
+    [req.params.correctionId, req.params.id, req.user?.condominiumId],
+  );
+  const file = result.rows[0];
+  if (!file?.receipt_drive_file_id) return res.status(404).json({ message: 'Comprovante não encontrado.' });
+  let content: Buffer;
+  try { content = await downloadDriveFile(file.receipt_drive_file_id); }
+  catch (error: any) { return res.status(502).json({ message: error?.message || 'Falha ao buscar o comprovante no Google Drive.' }); }
+  res.setHeader('Content-Type', file.receipt_mime_type || 'application/octet-stream');
+  res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(file.receipt_file_name || 'comprovante')}`);
+  res.setHeader('Cache-Control', 'private, no-store');
+  return res.send(content);
 }));
 
 export default router;

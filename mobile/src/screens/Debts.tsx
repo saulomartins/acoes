@@ -2,7 +2,7 @@ import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } 
 import { Linking, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from '../ui/text';
 import * as DocumentPicker from 'expo-document-picker';
-import { apiRequest, apiUpload } from '../api/client';
+import { apiFormUpload, apiRequest, apiUpload, openAuthenticatedFile } from '../api/client';
 import { AuthContext } from '../context/AuthContext';
 import { AppButton, AppDialog, EmptyState, summaryLabelProps, summaryValueProps } from '../ui/components';
 import { colors } from '../ui/theme';
@@ -49,7 +49,9 @@ type DebtRow = {
   adjustments?: DebtAdjustment[];
   ownedElsewhere?: boolean;
 };
-type Agreement = { id:string;status:string;debtor_name:string;apartment:string;original_total_cents:number;negotiated_total_cents:number;paid_before_cents?:number;discount_cents?:number;legacy_invoice_id?:string|null;installment_count:number;first_due_date:string;valid_until:string|null;sent_at:string|null;accepted_at:string|null;breached_at:string|null;breach_reason:string|null;notes:string|null;cancellation_reason:string|null;overdue_alerts?:Array<{kind:'taxa'|'parcela';dueDate:string;amountCents:number}>;judicial?:boolean;judicial_process_number?:string|null;installments:Array<{id:string;number:number;amountCents:number;dueDate:string;invoiceId:string|null;status:string|null;canceledAt?:string|null;cancellationReason?:string|null}>;items:Array<{invoiceId:string;referenceMonth:string;dueDate:string;principalCents:number;fineCents:number;interestCents:number;frozenTotalCents:number;frozenAt:string}> };
+type PaymentCorrection = { id:string;fromNumber:number;toNumber:number;reason:string;receiptFileName:string|null;receiptMimeType:string|null;createdAt:string;createdBy:string|null;replacedInvoiceStatus:string|null };
+type ReceiptFile = File|{uri:string;name:string;mimeType?:string};
+type Agreement = { id:string;status:string;debtor_name:string;apartment:string;original_total_cents:number;negotiated_total_cents:number;paid_before_cents?:number;discount_cents?:number;legacy_invoice_id?:string|null;installment_count:number;first_due_date:string;valid_until:string|null;sent_at:string|null;accepted_at:string|null;breached_at:string|null;breach_reason:string|null;notes:string|null;cancellation_reason:string|null;overdue_alerts?:Array<{kind:'taxa'|'parcela';dueDate:string;amountCents:number}>;judicial?:boolean;judicial_process_number?:string|null;payment_corrections?:PaymentCorrection[];installments:Array<{id:string;number:number;amountCents:number;dueDate:string;invoiceId:string|null;status:string|null;canceledAt?:string|null;cancellationReason?:string|null}>;items:Array<{invoiceId:string;referenceMonth:string;dueDate:string;principalCents:number;fineCents:number;interestCents:number;frozenTotalCents:number;frozenAt:string}> };
 type DebtData = {
   // Proprietário que não mora e só acompanha: cada apartamento aparece pelo
   // responsável financeiro (unitResponsibles), não pela pessoa logada.
@@ -98,6 +100,11 @@ const hasIssuedInstallment=(agreement:Agreement)=>(agreement.installments||[]).s
 const canIssueAgreement=(agreement:Agreement)=>agreement.status==='accepted'||(agreement.status==='sent'&&agreement.judicial===true);
 const installmentStatus=(status:string|null,invoiceId:string|null,canceledAt?:string|null)=>canceledAt?'Cancelada':!invoiceId?'Aguardando emissão':status==='paid'?'Pago':status==='overdue'?'Vencido':status==='canceled'?'Cancelado':'Em aberto';
 const canCancelInstallment=(item:{invoiceId:string|null;status:string|null;canceledAt?:string|null})=>!item.canceledAt&&(!item.invoiceId||['paid','canceled'].includes(item.status||''));
+// Correção de pagamento em parcela errada: precisa de uma parcela com boleto
+// pago e outra ainda não paga (POST /agreements/:id/payment-corrections).
+const correctablePaid=(agreement:Agreement)=>(agreement.installments||[]).filter(item=>!item.canceledAt&&item.invoiceId&&item.status==='paid').sort((a,b)=>a.number-b.number);
+const correctableDue=(agreement:Agreement)=>(agreement.installments||[]).filter(item=>!item.canceledAt&&item.status!=='paid').sort((a,b)=>a.number-b.number);
+const canCorrectPayment=(agreement:Agreement)=>['accepted','active','at_risk'].includes(agreement.status)&&correctablePaid(agreement).length>0&&correctableDue(agreement).length>0;
 const canDeleteAgreement=(agreement:Agreement)=>!['canceled','settled','rejected','expired'].includes(agreement.status)&&!agreement.cancellation_reason&&(agreement.installments||[]).every(item=>Boolean(item.canceledAt)||!item.invoiceId||item.status==='canceled');
 const adjustmentLabel=(adjustment:DebtAdjustment)=>{
   const date=formatBrazilianDate(adjustment.createdAt);
@@ -179,6 +186,14 @@ export default function Debts({ navigation }: any) {
   const [cancelingInstallment,setCancelingInstallment]=useState<{agreementId:string;installmentId:string;number:number}|null>(null);
   const [installmentCancelReason,setInstallmentCancelReason]=useState('');
   const [installmentCancelSubmitting,setInstallmentCancelSubmitting]=useState(false);
+
+  const [correctingAgreement,setCorrectingAgreement]=useState<Agreement|null>(null);
+  const [correctionFrom,setCorrectionFrom]=useState('');
+  const [correctionTo,setCorrectionTo]=useState('');
+  const [correctionReason,setCorrectionReason]=useState('');
+  const [correctionFile,setCorrectionFile]=useState<ReceiptFile|null>(null);
+  const [correctionSubmitting,setCorrectionSubmitting]=useState(false);
+  const [correctionError,setCorrectionError]=useState('');
 
   // bankSyncPending: a API mostrou o que já tinha enquanto ainda confere as
   // parcelas no Inter; a tela recarrega sozinha (sem o "Atualizando...") até a
@@ -495,6 +510,35 @@ export default function Debts({ navigation }: any) {
     }catch(reason){setError(reason instanceof Error?reason.message:'Falha ao cancelar a parcela.')}finally{setInstallmentCancelSubmitting(false)}
   };
 
+  // Sugere o caso mais comum: pagou a última parcela paga (a mais adiantada)
+  // no lugar da primeira ainda em aberto.
+  const openPaymentCorrection=(agreement:Agreement)=>{
+    const paidList=correctablePaid(agreement);const dueList=correctableDue(agreement);
+    setCorrectingAgreement(agreement);setCorrectionFrom(paidList[paidList.length-1]?.id||'');setCorrectionTo(dueList[0]?.id||'');
+    setCorrectionReason('');setCorrectionFile(null);setCorrectionError('');
+  };
+  const selectCorrectionFile=(event:any)=>{setCorrectionFile((event?.target?.files?.[0] as File)||null);setCorrectionError('')};
+  const selectCorrectionFileNative=async()=>{
+    const result=await DocumentPicker.getDocumentAsync({type:['application/pdf','image/jpeg','image/png','image/webp'],copyToCacheDirectory:true});
+    if(result.canceled)return;
+    const asset=result.assets[0];
+    setCorrectionFile({uri:asset.uri,name:asset.name,mimeType:asset.mimeType||'application/pdf'});setCorrectionError('');
+  };
+  const submitPaymentCorrection=async()=>{
+    if(!correctingAgreement||!userToken)return;
+    if(!correctionFrom||!correctionTo){setCorrectionError('Escolha a parcela paga e a parcela devida.');return}
+    if(!correctionReason.trim()){setCorrectionError('Informe o motivo da correção.');return}
+    setCorrectionSubmitting(true);setCorrectionError('');
+    try{
+      const result=await apiFormUpload<{message:string}>(`/agreements/${correctingAgreement.id}/payment-corrections`,userToken,{fromInstallmentId:correctionFrom,toInstallmentId:correctionTo,reason:correctionReason.trim()},correctionFile||undefined);
+      setCorrectingAgreement(null);setError('');setNotice(result.message);await load();
+    }catch(reason){setCorrectionError(reason instanceof Error?reason.message:'Não foi possível corrigir o pagamento.')}finally{setCorrectionSubmitting(false)}
+  };
+  const openCorrectionReceipt=(agreement:Agreement,correction:PaymentCorrection)=>{
+    if(!userToken||!correction.receiptFileName)return;
+    openAuthenticatedFile(`/agreements/${agreement.id}/payment-corrections/${correction.id}/receipt`,userToken,correction.receiptFileName,correction.receiptMimeType||'application/pdf').catch(reason=>setError(reason instanceof Error?reason.message:'Falha ao abrir o comprovante.'));
+  };
+
   const renderUnitGroup = (group: UnitGroup) => <View key={group.unit} style={styles.unitCard}>
     <View style={styles.unitHeader}>
       <View style={styles.unitIdentity}>
@@ -579,9 +623,10 @@ export default function Debts({ navigation }: any) {
           <View style={styles.agreementInfo}><Text style={styles.infoText}>Primeiro vencimento: <Text style={styles.infoStrong}>{formatBrazilianDate(agreement.first_due_date)}</Text></Text>{agreement.valid_until?<Text style={styles.infoText}>Proposta válida até: <Text style={styles.infoStrong}>{formatBrazilianDate(agreement.valid_until)}</Text></Text>:null}{agreement.accepted_at?<Text style={styles.infoText}>Aceito em: <Text style={styles.infoStrong}>{formatBrazilianDate(agreement.accepted_at)}</Text></Text>:null}{agreement.judicial?<Text style={styles.infoText}>Acordo judicial: <Text style={styles.infoStrong}>{agreement.judicial_process_number?`processo ${agreement.judicial_process_number}`:'aceite dispensado'}</Text></Text>:null}{agreement.notes?<Text style={styles.infoText}>Observação: <Text style={styles.infoStrong}>{agreement.notes}</Text></Text>:null}</View>
           {orderedItems.length?<View style={styles.agreementSection}><Text style={styles.agreementSectionTitle}>Débitos incluídos no acordo</Text>{orderedItems.map(item=><View key={item.invoiceId} style={styles.detailRow}><View style={styles.grow}><Text style={styles.detailTitle}>Referência {formatBrazilianMonth(item.referenceMonth)}</Text><Text style={styles.detailMeta}>Vencimento original {formatBrazilianDate(item.dueDate)} · cálculo congelado em {formatBrazilianDate(item.frozenAt)}</Text></View><View style={styles.detailAmounts}><Text style={styles.detailMeta}>Taxa {money(item.principalCents)} + encargos {money(item.fineCents+item.interestCents)}</Text><Text style={styles.detailTotal}>{money(item.frozenTotalCents)}</Text></View></View>)}</View>:null}
           <Pressable onPress={()=>setDetailsInstallmentsAgreement(agreement)} style={styles.installmentTrigger}><View style={styles.installmentHeader}><Text style={styles.agreementSectionTitle}>Parcelas do acordo</Text><Text style={styles.progress}>{paid}/{agreement.installment_count} paga(s)</Text></View><Text style={styles.debtChevron}>Ver parcelas ›</Text></Pressable>
+          {agreement.payment_corrections?.length?<View style={styles.agreementSection}><Text style={styles.agreementSectionTitle}>Correções de pagamento</Text>{agreement.payment_corrections.map(correction=><View key={correction.id} style={styles.detailRow}><View style={styles.grow}><Text style={styles.detailTitle}>Pagamento da parcela {correction.toNumber} feito no boleto da parcela {correction.fromNumber}</Text><Text style={styles.detailMeta}>Registrado em {formatBrazilianDate(correction.createdAt)}{correction.createdBy?` · ${correction.createdBy}`:''}</Text><Text style={styles.detailMeta}>Motivo: {correction.reason}</Text>{manager&&correction.replacedInvoiceStatus&&!['canceled','paid'].includes(correction.replacedInvoiceStatus)?<Text style={styles.correctionWarning}>Falta cancelar no Inter o boleto antigo da parcela {correction.toNumber}. Ele já não conta como dívida.</Text>:null}</View>{manager&&correction.receiptFileName?<Pressable onPress={()=>openCorrectionReceipt(agreement,correction)} style={styles.rowActionBtn}><Text style={styles.rowActionText}>Ver comprovante</Text></Pressable>:null}</View>)}</View>:null}
           {agreement.status==='breached'?<View style={styles.breachBox}><Text style={styles.breachTitle}>Acordo rompido</Text><Text style={styles.breachText}>{agreement.breach_reason||'As condições do acordo não foram cumpridas.'} Os débitos originais voltaram a receber atualização de multa e mora.</Text></View>:null}
           {agreement.overdue_alerts?.length?<View style={styles.riskBox}><Text style={styles.riskTitle}>Atenção: pagamento em atraso</Text>{agreement.overdue_alerts.map(alert=><Text key={`${alert.kind}-${alert.dueDate}`} style={styles.breachText}>{alert.kind==='taxa'?'Taxa condominial':'Parcela do acordo'} de {money(alert.amountCents)} vencida em {formatBrazilianDate(alert.dueDate)}.</Text>)}<Text style={styles.breachText}>{manager?'O acordo continua valendo. Pode ser só o banco ainda não ter confirmado o pagamento. Se o atraso persistir, você decide se rompe o acordo.':'O acordo continua valendo. Se você já pagou, aguarde a confirmação do banco; caso contrário, regularize para manter o acordo.'}</Text></View>:null}
-          {manager&&['active','at_risk'].includes(agreement.status)&&!canDeleteAgreement(agreement)?<Text style={styles.infoText}>Acordo ativo não pode ser editado. Para excluí-lo, cancele antes todos os boletos das parcelas.</Text>:null}<View style={styles.agreementActions}>{manager&&agreement.status==='draft'?<View style={[styles.smallAction,compact&&styles.smallActionCompact]}><AppButton title="Enviar proposta" onPress={()=>setAgreementAsk({agreement,action:'send'})} disabled={loading}/></View>:null}{!manager&&agreement.status==='sent'&&!agreement.judicial?<View style={styles.acceptAction}><AppButton title="Li as condições e aceito o acordo" onPress={()=>setAgreementAsk({agreement,action:'accept'})} disabled={loading}/></View>:null}{manager&&canIssueAgreement(agreement)?<View style={[styles.smallAction,compact&&styles.smallActionCompact]}><AppButton title="Conferir valores e boletos" variant="attention" onPress={()=>setReviewingAgreement(agreement)} disabled={loading}/></View>:null}{manager&&canEditAgreement(agreement)?<View style={[styles.smallAction,compact&&styles.smallActionCompact]}><AppButton title="Editar acordo" onPress={()=>openEditAgreement(agreement)} disabled={loading}/></View>:null}{manager&&canDeleteAgreement(agreement)?<View style={[styles.smallAction,compact&&styles.smallActionCompact]}><AppButton title="Excluir acordo" onPress={()=>{setJustifyingAgreement(agreement.id);setJustification('');setShouldRecalculate(false)}} disabled={loading}/></View>:null}{manager&&['accepted','active','at_risk'].includes(agreement.status)?<View style={[styles.smallAction,compact&&styles.smallActionCompact]}><AppButton title="Romper acordo" variant="danger" onPress={()=>{setBreakingAgreement(agreement);setBreachReason('');setBreachConfirm(false)}} disabled={loading}/></View>:null}</View>
+          {manager&&['active','at_risk'].includes(agreement.status)&&!canDeleteAgreement(agreement)?<Text style={styles.infoText}>Acordo ativo não pode ser editado. Para excluí-lo, cancele antes todos os boletos das parcelas.</Text>:null}<View style={styles.agreementActions}>{manager&&agreement.status==='draft'?<View style={[styles.smallAction,compact&&styles.smallActionCompact]}><AppButton title="Enviar proposta" onPress={()=>setAgreementAsk({agreement,action:'send'})} disabled={loading}/></View>:null}{!manager&&agreement.status==='sent'&&!agreement.judicial?<View style={styles.acceptAction}><AppButton title="Li as condições e aceito o acordo" onPress={()=>setAgreementAsk({agreement,action:'accept'})} disabled={loading}/></View>:null}{manager&&canIssueAgreement(agreement)?<View style={[styles.smallAction,compact&&styles.smallActionCompact]}><AppButton title="Conferir valores e boletos" variant="attention" onPress={()=>setReviewingAgreement(agreement)} disabled={loading}/></View>:null}{manager&&canEditAgreement(agreement)?<View style={[styles.smallAction,compact&&styles.smallActionCompact]}><AppButton title="Editar acordo" onPress={()=>openEditAgreement(agreement)} disabled={loading}/></View>:null}{manager&&canDeleteAgreement(agreement)?<View style={[styles.smallAction,compact&&styles.smallActionCompact]}><AppButton title="Excluir acordo" onPress={()=>{setJustifyingAgreement(agreement.id);setJustification('');setShouldRecalculate(false)}} disabled={loading}/></View>:null}{manager&&canCorrectPayment(agreement)?<View style={[styles.smallAction,compact&&styles.smallActionCompact]}><AppButton title="Corrigir parcela paga por engano" variant="secondary" onPress={()=>openPaymentCorrection(agreement)} disabled={loading}/></View>:null}{manager&&['accepted','active','at_risk'].includes(agreement.status)?<View style={[styles.smallAction,compact&&styles.smallActionCompact]}><AppButton title="Romper acordo" variant="danger" onPress={()=>{setBreakingAgreement(agreement);setBreachReason('');setBreachConfirm(false)}} disabled={loading}/></View>:null}</View>
         </View>})}</View>:null}
 
         <View ref={registerSection('units')} style={[styles.unitsSection,isActive('units')&&styles.tourHighlight]}>
@@ -928,6 +973,53 @@ export default function Debts({ navigation }: any) {
         </View>
       </Modal>
 
+      <Modal visible={!!correctingAgreement} transparent animationType="fade" onRequestClose={()=>setCorrectingAgreement(null)}>
+        <View style={styles.modalOverlay}>
+          <View style={styles.installmentsModalContent}>
+            {correctingAgreement && (() => {
+              const paidList=correctablePaid(correctingAgreement);
+              const dueList=correctableDue(correctingAgreement);
+              const from=paidList.find(item=>item.id===correctionFrom);
+              const to=dueList.find(item=>item.id===correctionTo);
+              const invalid=!from||!to||!correctionReason.trim();
+              const chip=(item:Agreement['installments'][number],selected:boolean,onPress:()=>void)=><Pressable key={item.id} onPress={onPress} style={[styles.filterChip,selected&&styles.filterChipOn]}><Text style={[styles.filterChipText,selected&&styles.filterChipTextOn]}>Parcela {item.number} · {formatBrazilianDate(item.dueDate)} · {money(item.amountCents)} · {installmentStatus(item.status,item.invoiceId,item.canceledAt)}</Text></Pressable>;
+              return <>
+                <View style={styles.modalHeaderRow}>
+                  <Text style={[styles.modalTitle, styles.modalTitleFlex]}>Corrigir parcela paga por engano · {correctingAgreement.id.slice(0,8).toUpperCase()}</Text>
+                  <Pressable onPress={()=>setCorrectingAgreement(null)} style={styles.modalCloseButton} accessibilityLabel="Fechar" hitSlop={8}><Text style={styles.modalCloseButtonText}>✕</Text></Pressable>
+                </View>
+                <ScrollView style={styles.modalScrollBody} contentContainerStyle={styles.editModalBody} keyboardShouldPersistTaps="handled">
+                  <Text style={styles.legacyHint}>Use quando o responsável pagou o boleto de uma parcela futura no lugar da parcela que vencia. O pagamento passa para a parcela devida, sem multa. A parcela adiantada volta a ficar em aberto, com o mesmo vencimento, e o acordo continua terminando na mesma data.</Text>
+                  <Text style={styles.fieldLabel}>Boleto que foi pago (parcela adiantada)</Text>
+                  <View style={styles.chipWrap}>{paidList.map(item=>chip(item,item.id===correctionFrom,()=>setCorrectionFrom(item.id)))}</View>
+                  <Text style={styles.fieldLabel}>Parcela que ele queria pagar (devida)</Text>
+                  <View style={styles.chipWrap}>{dueList.map(item=>chip(item,item.id===correctionTo,()=>setCorrectionTo(item.id)))}</View>
+                  {from&&to?<View style={styles.agreementInfo}>
+                    <Text style={styles.infoText}>Parcela {to.number} ({formatBrazilianDate(to.dueDate)}): <Text style={styles.infoStrong}>passa a constar como paga</Text></Text>
+                    <Text style={styles.infoText}>Parcela {from.number} ({formatBrazilianDate(from.dueDate)}): <Text style={styles.infoStrong}>volta para "Aguardando emissão"</Text>. Depois gere o novo boleto em "Conferir valores e boletos".</Text>
+                    {to.invoiceId&&to.status!=='canceled'?<Text style={styles.infoText}>O boleto atual da parcela {to.number} <Text style={styles.infoStrong}>sai da dívida, mas continua no banco</Text>: cancele-o no Inter para ele não ser pago de novo.</Text>:null}
+                    {from.amountCents!==to.amountCents?<Text style={styles.infoText}>As parcelas têm valores diferentes ({money(from.amountCents)} e {money(to.amountCents)}). Os valores também são trocados, para o total do acordo não mudar.</Text>:null}
+                    <Text style={styles.infoText}>O responsável recebe um aviso explicando a correção.</Text>
+                  </View>:null}
+                  <Text style={styles.fieldLabel}>Motivo</Text>
+                  <TextInput value={correctionReason} onChangeText={setCorrectionReason} placeholder="Ex.: pagou em 10/11/2026 o boleto da parcela de 11/2028 em vez do de 11/2026" multiline numberOfLines={3} style={styles.justificationInput}/>
+                  <Text style={styles.fieldLabel}>Comprovante de pagamento (PDF ou imagem, até 10 MB)</Text>
+                  {Platform.OS==='web'
+                    ?React.createElement('input' as any,{type:'file',accept:'application/pdf,image/jpeg,image/png,image/webp',onChange:selectCorrectionFile,disabled:correctionSubmitting,style:{display:'block',marginTop:6,marginBottom:6,width:'100%'}})
+                    :<Pressable onPress={selectCorrectionFileNative} disabled={correctionSubmitting} style={styles.legacyImportPicker}><Text style={styles.legacyImportPickerText}>{correctionFile?correctionFile.name:'Selecionar comprovante'}</Text></Pressable>}
+                  <Text style={styles.legacyHint}>O comprovante é guardado no Google Drive do condomínio, na pasta do mês, e fica disponível neste acordo.</Text>
+                </ScrollView>
+                {correctionError?<Text style={styles.error}>{correctionError}</Text>:null}
+                <View style={styles.modalActions}>
+                  <Pressable onPress={()=>setCorrectingAgreement(null)} style={styles.cancelButton}><Text style={styles.cancelButtonText}>Cancelar</Text></Pressable>
+                  <Pressable onPress={submitPaymentCorrection} disabled={correctionSubmitting||invalid} style={[styles.submitButton,(correctionSubmitting||invalid)&&styles.submitButtonDisabled]}><Text style={styles.submitButtonText}>{correctionSubmitting?'Salvando...':'Corrigir pagamento'}</Text></Pressable>
+                </View>
+              </>;
+            })()}
+          </View>
+        </View>
+      </Modal>
+
       <Modal visible={showLegacyForm} transparent animationType="fade" onRequestClose={resetLegacyForm}>
         <View style={styles.modalOverlay}>
           <View style={styles.legacyModalContent}>
@@ -1104,6 +1196,8 @@ const styles = StyleSheet.create({
   searchBox: { gap: 10, borderWidth: 1, borderColor: colors.border, borderRadius: 11, backgroundColor: '#fff', padding: 14 },
   searchField: { gap: 4 },
   searchSide: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 6 },
+  correctionWarning: { color: '#9a3412', fontWeight: '800', fontSize: 12, marginTop: 4 },
   filterChip: { borderWidth: 1, borderColor: colors.border, borderRadius: 20, paddingHorizontal: 13, paddingVertical: 8, backgroundColor: '#fff' },
   filterChipOn: { borderColor: colors.primary, backgroundColor: colors.softBlue },
   filterChipText: { color: colors.muted, fontWeight: '800' },
