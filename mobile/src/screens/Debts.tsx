@@ -97,7 +97,10 @@ const agreementStatusLabel=(agreement:Agreement,manager:boolean)=>agreement.stat
 // Acordo ativo não é editável: só pode ser excluído, e só com todos os boletos cancelados (canDeleteAgreement).
 const canEditAgreement=(agreement:Agreement)=>['draft','sent','accepted'].includes(agreement.status)&&!agreement.cancellation_reason;
 const hasIssuedInstallment=(agreement:Agreement)=>(agreement.installments||[]).some(item=>Boolean(item.invoiceId));
-const canIssueAgreement=(agreement:Agreement)=>agreement.status==='accepted'||(agreement.status==='sent'&&agreement.judicial===true);
+// Acordo ativo também emite quando sobrou parcela sem boleto — ex.: a parcela
+// adiantada que voltou para "Aguardando emissão" numa correção de pagamento.
+const hasPendingInstallment=(agreement:Agreement)=>(agreement.installments||[]).some(item=>!item.invoiceId&&!item.canceledAt);
+const canIssueAgreement=(agreement:Agreement)=>agreement.status==='accepted'||(agreement.status==='sent'&&agreement.judicial===true)||(agreement.status==='active'&&hasPendingInstallment(agreement));
 const installmentStatus=(status:string|null,invoiceId:string|null,canceledAt?:string|null)=>canceledAt?'Cancelada':!invoiceId?'Aguardando emissão':status==='paid'?'Pago':status==='overdue'?'Vencido':status==='canceled'?'Cancelado':'Em aberto';
 const canCancelInstallment=(item:{invoiceId:string|null;status:string|null;canceledAt?:string|null})=>!item.canceledAt&&(!item.invoiceId||['paid','canceled'].includes(item.status||''));
 // Correção de pagamento em parcela errada: precisa de uma parcela com boleto
