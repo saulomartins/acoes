@@ -9,8 +9,7 @@ import { query, withTransaction } from '../db';
 import { logAudit } from '../services/auditService';
 import { listInterExtrato, getInterExtratoPdf, getInterSaldo } from '../services/interService';
 import { getInterExtratoIntegration } from './invoiceRoutes';
-import { findOrCreateMonthFolder, uploadDriveFile, downloadDriveFile, deleteDriveFile } from '../services/googleDriveService';
-import { DRIVE_REQUIRED_MESSAGE } from '../services/driveMigrationService';
+import { uploadCondoFile, downloadCondoFile, deleteCondoFile, DriveNotConnectedError } from '../services/googleDriveService';
 
 const router = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
@@ -156,7 +155,7 @@ router.get('/:id/statement',asyncHandler(async(req,res)=>{
   const result=await query<any>(`select s.file_name,s.mime_type,s.content,s.drive_file_id from accountability_report_statements s where s.report_id=$1 and s.condominium_id=$2`,[req.params.id,req.user?.condominiumId]);
   const file=result.rows[0];if(!file)return res.status(404).json({message:'Extrato bancário não encontrado.'});
   let content=file.content;
-  if(file.drive_file_id){try{content=await downloadDriveFile(file.drive_file_id)}catch(error:any){return res.status(502).json({message:error?.message||'Falha ao buscar o extrato no Google Drive.'})}}
+  if(file.drive_file_id){try{content=await downloadCondoFile(String(req.user?.condominiumId),file.drive_file_id)}catch(error:any){return res.status(502).json({message:error?.message||'Falha ao buscar o extrato no Google Drive.'})}}
   res.setHeader('Content-Type',file.mime_type);
   res.setHeader('Content-Disposition',`inline; filename*=UTF-8''${encodeURIComponent(file.file_name)}`);
   res.setHeader('Cache-Control','private, no-store');
@@ -194,22 +193,18 @@ const hydrate = async(id:string,condo:string) => {
 router.post('/:id/statement',authorize('sindico','subsindico'),upload.single('file'),asyncHandler(async(req,res)=>{
   if(!req.file||!statementMimeTypes.includes(req.file.mimetype))return res.status(400).json({message:'Envie o extrato em PDF, JPG, PNG ou WEBP de até 10 MB.'});
   const condo=req.user?.condominiumId;
-  const report=await query<any>(`select a.id,a.reference_month::text reference_month,c.google_drive_folder_id from accountability_reports a join condominiums c on c.id=a.condominium_id where a.id=$1 and a.condominium_id=$2`,[req.params.id,condo]);
+  const report=await query<any>(`select a.id,a.reference_month::text reference_month from accountability_reports a where a.id=$1 and a.condominium_id=$2`,[req.params.id,condo]);
   if(!report.rows[0])return res.status(404).json({message:'Prestação de contas não encontrada.'});
   const source=(req.query.source??req.body?.source)==='bank'?'bank':'upload';
-  const rootFolderId=report.rows[0].google_drive_folder_id;
-  // Arquivo sempre no Google Drive do condomínio (desde 24/10/2026).
-  if(!rootFolderId)return res.status(400).json({message:DRIVE_REQUIRED_MESSAGE});
+  // Arquivo sempre no Google Drive da conta do próprio condomínio (desde 03/12/2026).
   const previous=await query<{drive_file_id:string|null}>(`select drive_file_id from accountability_report_statements where report_id=$1`,[req.params.id]);
-  let driveFileId:string|null=null;let content:Buffer|null=req.file.buffer;
-  if(rootFolderId){
-    try{const folderId=await findOrCreateMonthFolder(rootFolderId,report.rows[0].reference_month);driveFileId=await uploadDriveFile(folderId,req.file.originalname,req.file.mimetype,req.file.buffer);content=null}
-    catch(error:any){return res.status(502).json({message:error?.message||'Falha ao enviar o extrato para o Google Drive. Verifique a pasta configurada para este condomínio.'})}
-  }
-  await query(`insert into accountability_report_statements(report_id,condominium_id,reference_month,file_name,mime_type,file_size,content,drive_file_id,source,uploaded_by) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-    on conflict(report_id) do update set file_name=excluded.file_name,mime_type=excluded.mime_type,file_size=excluded.file_size,content=excluded.content,drive_file_id=excluded.drive_file_id,source=excluded.source,uploaded_by=excluded.uploaded_by,created_at=now()`,
+  let driveFileId:string;const content:Buffer|null=null;
+  try{driveFileId=await uploadCondoFile(String(condo),{area:'prestacaoContas',referenceMonth:report.rows[0].reference_month,fileName:req.file.originalname,mimeType:req.file.mimetype,buffer:req.file.buffer})}
+  catch(error:any){if(error instanceof DriveNotConnectedError)return res.status(400).json({message:error.message});return res.status(502).json({message:error?.message||'Falha ao enviar o extrato para o Google Drive do condomínio.'})}
+  await query(`insert into accountability_report_statements(report_id,condominium_id,reference_month,file_name,mime_type,file_size,content,drive_file_id,source,uploaded_by,drive_condo_owned) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,true)
+    on conflict(report_id) do update set file_name=excluded.file_name,mime_type=excluded.mime_type,file_size=excluded.file_size,content=excluded.content,drive_file_id=excluded.drive_file_id,drive_condo_owned=true,source=excluded.source,uploaded_by=excluded.uploaded_by,created_at=now()`,
     [req.params.id,condo,report.rows[0].reference_month,req.file.originalname,req.file.mimetype,req.file.size,content,driveFileId,source,req.user?.id]);
-  if(previous.rows[0]?.drive_file_id&&previous.rows[0].drive_file_id!==driveFileId)await deleteDriveFile(previous.rows[0].drive_file_id);
+  if(previous.rows[0]?.drive_file_id&&previous.rows[0].drive_file_id!==driveFileId)await deleteCondoFile(String(condo),previous.rows[0].drive_file_id);
   await logAudit(req,'prestacao_contas','attachment_uploaded',`Anexou o extrato bancário da prestação de contas${source==='bank'?' (buscado no banco)':''}`,{entityId:req.params.id});
   return res.status(201).json({message:'Extrato armazenado.'});
 }));
@@ -217,7 +212,7 @@ router.post('/:id/statement',authorize('sindico','subsindico'),upload.single('fi
 router.delete('/:id/statement',authorize('sindico','subsindico'),asyncHandler(async(req,res)=>{
   const existing=await query<{drive_file_id:string|null}>(`delete from accountability_report_statements where report_id=$1 and condominium_id=$2 returning drive_file_id`,[req.params.id,req.user?.condominiumId]);
   if(!existing.rows[0])return res.status(404).json({message:'Extrato bancário não encontrado.'});
-  if(existing.rows[0].drive_file_id)await deleteDriveFile(existing.rows[0].drive_file_id);
+  if(existing.rows[0].drive_file_id)await deleteCondoFile(String(req.user?.condominiumId),existing.rows[0].drive_file_id);
   await logAudit(req,'prestacao_contas','attachment_deleted','Excluiu o extrato bancário da prestação de contas',{entityId:req.params.id});
   return res.status(204).send();
 }));

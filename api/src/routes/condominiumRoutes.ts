@@ -6,8 +6,6 @@ import { asyncHandler } from '../middleware/asyncHandler';
 import { query, withTransaction } from '../db';
 import { getInterAccessToken, type InterIntegrationConfig } from '../services/interService';
 import { sendWhatsAppTemplateMessage } from '../services/whatsappService';
-import { extractDriveFolderId, getDriveFolderMeta } from '../services/googleDriveService';
-import { countFilesInDatabase, migrateCondominiumFilesToDrive } from '../services/driveMigrationService';
 import { FEATURE_CATALOG, FEATURE_KEYS, NEW_CONDOMINIUM_FEATURE_DEFAULTS, dependentsOf, isFeatureKey, type FeatureKey } from '../services/featureCatalog';
 import { getOpenPlatformInvoice, getPlatformInvoiceReceipt, getRecentPaidPlatformInvoice, listCondominiumPlatformInvoices, reconcilePlatformInvoices } from '../services/platformInvoiceService';
 import { buildPlatformReceiptPdf } from '../services/platformReceiptDocument';
@@ -570,7 +568,8 @@ router.get('/platform-invoices/:id/receipt', authorize('sindico', 'subsindico'),
 
 router.get('/', authorize('admin_geral'), asyncHandler(async (_req, res) => {
   const result = await query(
-    `select c.id, c.name, c.cnpj, c.address, c.phone, c.email, c.created_at, c.google_drive_folder_id,
+    `select c.id, c.name, c.cnpj, c.address, c.phone, c.email, c.created_at,
+            (c.drive_refresh_token_enc is not null) as drive_connected, c.drive_account_email,
             (b.id is not null) as bank_integration_configured,
             coalesce(b.enabled, false) as bank_integration_enabled,
             b.updated_at as bank_integration_updated_at,
@@ -595,19 +594,20 @@ router.get('/', authorize('admin_geral'), asyncHandler(async (_req, res) => {
 }));
 
 router.post('/', authorize('admin_geral'), asyncHandler(async (req, res) => {
-  const { name, cnpj, address, phone, email, googleDriveFolderUrl } = req.body ?? {};
+  // A pasta do Google Drive não é mais digitada aqui: o condomínio conecta a
+  // própria conta Google em "Google Drive do condomínio" (googleDriveRoutes).
+  const { name, cnpj, address, phone, email } = req.body ?? {};
 
   if (!name || typeof name !== 'string') {
     return res.status(400).json({ message: 'name is required' });
   }
-  const driveFolderId = googleDriveFolderUrl ? extractDriveFolderId(String(googleDriveFolderUrl)) : null;
 
   const condominiumId = randomUUID();
   const result = await query(
-    `insert into condominiums (id, name, cnpj, address, phone, email, google_drive_folder_id)
-     values ($1, $2, $3, $4, $5, $6, $7)
-     returning id, name, cnpj, address, phone, email, created_at, google_drive_folder_id`,
-    [condominiumId, name.trim(), cnpj || null, address || null, phone || null, email || null, driveFolderId],
+    `insert into condominiums (id, name, cnpj, address, phone, email)
+     values ($1, $2, $3, $4, $5, $6)
+     returning id, name, cnpj, address, phone, email, created_at`,
+    [condominiumId, name.trim(), cnpj || null, address || null, phone || null, email || null],
   );
 
   // Ponto de partida das funcionalidades para um condomínio novo (ver
@@ -626,10 +626,7 @@ router.post('/', authorize('admin_geral'), asyncHandler(async (req, res) => {
 }));
 
 router.patch('/:id', authorize('admin_geral'), asyncHandler(async (req, res) => {
-  const { name, cnpj, address, phone, email, googleDriveFolderUrl } = req.body ?? {};
-  const driveFolderId = googleDriveFolderUrl === undefined
-    ? null
-    : (googleDriveFolderUrl ? extractDriveFolderId(String(googleDriveFolderUrl)) : '');
+  const { name, cnpj, address, phone, email } = req.body ?? {};
 
   const result = await query(
     `update condominiums
@@ -637,34 +634,17 @@ router.patch('/:id', authorize('admin_geral'), asyncHandler(async (req, res) => 
          cnpj = coalesce($3, cnpj),
          address = coalesce($4, address),
          phone = coalesce($5, phone),
-         email = coalesce($6, email),
-         google_drive_folder_id = case when $7 = '' then null when $7 is null then google_drive_folder_id else $7 end
+         email = coalesce($6, email)
      where id = $1
-     returning id, name, cnpj, address, phone, email, created_at, google_drive_folder_id`,
-    [req.params.id, name || null, cnpj || null, address || null, phone || null, email || null, driveFolderId],
+     returning id, name, cnpj, address, phone, email, created_at`,
+    [req.params.id, name || null, cnpj || null, address || null, phone || null, email || null],
   );
 
   if (!result.rows[0]) {
     return res.status(404).json({ message: 'condominium not found' });
   }
 
-  // Pasta do Drive recém-definida: leva para lá, em segundo plano, os arquivos
-  // da prestação de contas que ainda estão no banco (ver driveMigrationService).
-  if (driveFolderId) {
-    void migrateCondominiumFilesToDrive(req.params.id).catch(error => console.warn('Migração para o Drive falhou', { condominiumId: req.params.id, error: error instanceof Error ? error.message : error }));
-  }
-
   return res.json({ condominium: result.rows[0] });
-}));
-
-// Roda a migração para o Drive na hora e devolve o resultado (admin geral).
-router.post('/:id/google-drive/migrate', authorize('admin_geral'), asyncHandler(async (req, res) => {
-  try {
-    const result = await migrateCondominiumFilesToDrive(req.params.id);
-    return res.json({ ...result, remainingInDatabase: await countFilesInDatabase(req.params.id) });
-  } catch (error: any) {
-    return res.status(400).json({ message: error?.message || 'Não foi possível acessar a pasta do Google Drive deste condomínio.' });
-  }
 }));
 
 // Só permite excluir um condomínio se ele estiver "vazio": sem nenhuma
@@ -804,24 +784,6 @@ router.put('/:id/inter-integration', authorize('admin_geral'), asyncHandler(asyn
   );
 
   return res.json({ integration: result.rows[0] });
-}));
-
-router.post('/:id/google-drive/test', authorize('admin_geral'), asyncHandler(async (req, res) => {
-  const result = await query<{ google_drive_folder_id: string | null }>(
-    `select google_drive_folder_id from condominiums where id = $1`, [req.params.id],
-  );
-  if (!result.rows[0]) return res.status(404).json({ message: 'Condomínio não encontrado.' });
-  // Testa o link que está no campo (antes de salvar); sem ele, a pasta salva.
-  const typedUrl = typeof req.body?.googleDriveFolderUrl === 'string' ? req.body.googleDriveFolderUrl.trim() : '';
-  const folderId = typedUrl ? extractDriveFolderId(typedUrl) : result.rows[0].google_drive_folder_id;
-  if (!folderId) return res.status(400).json({ message: 'Nenhuma pasta do Google Drive configurada para este condomínio.' });
-
-  try {
-    const folder = await getDriveFolderMeta(folderId);
-    return res.json({ ok: true, folderName: folder.name });
-  } catch (error: any) {
-    return res.status(400).json({ message: error?.message || 'Não foi possível acessar a pasta. Confirme se ela foi compartilhada com laremdia.condominio@gmail.com com permissão de editor.' });
-  }
 }));
 
 router.post('/:id/inter-integration/test', authorize('admin_geral'), asyncHandler(async (req, res) => {

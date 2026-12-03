@@ -1,6 +1,7 @@
 import express from 'express';
 import authRoutes from './routes/authRoutes';
 import condominiumRoutes from './routes/condominiumRoutes';
+import googleDriveRoutes from './routes/googleDriveRoutes';
 import invoiceRoutes from './routes/invoiceRoutes';
 import notificationRoutes from './routes/notificationRoutes';
 import userRoutes from './routes/userRoutes';
@@ -80,6 +81,7 @@ app.use('/auth', authRoutes);
 app.use('/webhooks/inter', interWebhookRoutes);
 app.use('/webhooks/mercadopago', mercadoPagoWebhookRoutes);
 app.use('/condominiums', condominiumRoutes);
+app.use('/google-drive', googleDriveRoutes);
 app.use('/users', userRoutes);
 app.use('/unit-types', unitTypeRoutes);
 app.use('/unit-extra-charges', unitExtraChargeRoutes);

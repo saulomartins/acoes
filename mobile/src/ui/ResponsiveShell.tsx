@@ -40,7 +40,7 @@ const items: Item[] = [
   { label: 'Faturamento da plataforma', route: 'PlatformRevenue', symbol: '$', roles: ['admin_geral'] },
   { label: 'Recebimentos da plataforma', route: 'PlatformReceipts', symbol: '✓', roles: ['admin_geral'] },
   { label: 'Auditoria', route: 'AuditLog', symbol: '🛡', roles: ['admin_geral'] },
-  { label: 'Google Drive', route: 'GoogleDriveIntegrationGuide', symbol: '📁', roles: ['admin_geral'] },
+  { label: 'Google Drive do condomínio', route: 'GoogleDriveIntegrationGuide', symbol: '📁', roles: ['admin_geral', 'sindico', 'subsindico'] },
   { label: 'Suporte', route: 'Support', symbol: '🛠', roles: ['admin_geral', 'sindico', 'subsindico'], feature: 'pessoas' },
   { label: 'Tipologias', route: 'UnitTypes', symbol: '▧', roles: ['sindico', 'subsindico'], feature: 'tipologias' },
   { label: 'Blocos e unidades', route: 'Units', symbol: '▦', roles: ['sindico', 'subsindico'], feature: 'blocos_unidades' },
@@ -77,10 +77,10 @@ const manualUrlForRole = (role: string | undefined) => role && manualPathByRole[
 const sections: Array<{ key: string; label: string; routes: string[] }> = [
   { key: 'panels', label: 'Painéis', routes: ['Dashboard', 'BillingAnalytics', 'UserStats', 'PlatformInvoices'] },
   { key: 'finance', label: 'Financeiro', routes: ['Invoices', 'Debts', 'AgreementHistory', 'Accountability', 'Clearances', 'BillingSettings', 'UnitExtraCharges', 'UnitConsumption'] },
-  { key: 'records', label: 'Cadastros', routes: ['Users', 'Units', 'UnitTypes', 'Support'] },
+  { key: 'records', label: 'Cadastros', routes: ['Users', 'Units', 'UnitTypes', 'GoogleDriveIntegrationGuide', 'Support'] },
   { key: 'community', label: 'Comunidade', routes: ['Communications', 'Reports', 'Polls', 'SpaceReservations'] },
   { key: 'regulation', label: 'Regimento', routes: ['Regulation', 'Occurrences', 'InfractionNotices', 'InfractionNoticeIssue', 'RegulationArticles'] },
-  { key: 'platform', label: 'Plataforma', routes: ['Condominiums', 'PlatformPlans', 'PlatformRevenue', 'PlatformReceipts', 'AuditLog', 'GoogleDriveIntegrationGuide'] },
+  { key: 'platform', label: 'Plataforma', routes: ['Condominiums', 'PlatformPlans', 'PlatformRevenue', 'PlatformReceipts', 'AuditLog'] },
   { key: 'banks', label: 'Bancos', routes: ['Banks', 'BankConfigurations', 'BankLink', 'BankIntegrationGuide'] },
 ];
 // Busca do "Ir para" ignora acento e caixa: "notificacao" acha "Notificações".

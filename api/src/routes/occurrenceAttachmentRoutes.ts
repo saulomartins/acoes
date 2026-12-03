@@ -5,9 +5,9 @@ import { authenticate } from '../middleware/auth';
 import { requireFeature } from '../middleware/requireFeature';
 import { asyncHandler } from '../middleware/asyncHandler';
 import { query } from '../db';
-import { findOrCreateMonthFolder, uploadDriveFile, downloadDriveFile, deleteDriveFile } from '../services/googleDriveService';
+import { uploadCondoFile, downloadCondoFile, deleteCondoFile, DriveNotConnectedError } from '../services/googleDriveService';
 import { logAudit } from '../services/auditService';
-import { DRIVE_REQUIRED_MESSAGE, DRIVE_REQUIRED_RESIDENT_MESSAGE } from '../services/driveMigrationService';
+import { DRIVE_REQUIRED_RESIDENT_MESSAGE } from '../services/driveMigrationService';
 
 const router = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
@@ -50,27 +50,20 @@ router.post('/:occurrenceId', upload.single('file'), asyncHandler(async (req, re
   }
 
   const occurrence = await query<{ created_at: string }>(`select created_at from occurrences where id=$1`, [req.params.occurrenceId]);
-  const condominium = await query<{ google_drive_folder_id: string | null }>(`select google_drive_folder_id from condominiums where id=$1`, [condominiumId]);
-  const rootFolderId = condominium.rows[0]?.google_drive_folder_id;
-  // Arquivo sempre no Google Drive do condomínio (desde 24/10/2026).
-  if (!rootFolderId) return res.status(400).json({ message: manager(req.user?.role) ? DRIVE_REQUIRED_MESSAGE : DRIVE_REQUIRED_RESIDENT_MESSAGE });
-
-  let driveFileId: string | null = null;
-  let content: Buffer | null = req.file.buffer;
-  if (rootFolderId) {
-    try {
-      const referenceMonth = new Date(occurrence.rows[0].created_at).toISOString().slice(0, 10);
-      const folderId = await findOrCreateMonthFolder(rootFolderId, referenceMonth);
-      driveFileId = await uploadDriveFile(folderId, req.file.originalname, req.file.mimetype, req.file.buffer);
-      content = null;
-    } catch (error: any) {
-      return res.status(502).json({ message: error?.message || 'Falha ao enviar o arquivo para o Google Drive.' });
-    }
+  // Arquivo sempre no Google Drive da conta do próprio condomínio (desde 03/12/2026).
+  let driveFileId: string;
+  try {
+    const referenceMonth = new Date(occurrence.rows[0].created_at).toISOString().slice(0, 10);
+    driveFileId = await uploadCondoFile(condominiumId, { area: 'ocorrencias', referenceMonth, fileName: req.file.originalname, mimeType: req.file.mimetype, buffer: req.file.buffer });
+  } catch (error: any) {
+    if (error instanceof DriveNotConnectedError) return res.status(400).json({ message: manager(req.user?.role) ? error.message : DRIVE_REQUIRED_RESIDENT_MESSAGE });
+    return res.status(502).json({ message: error?.message || 'Falha ao enviar o arquivo para o Google Drive do condomínio.' });
   }
+  const content: Buffer | null = null;
 
   await query(
-    `insert into occurrence_attachments(id, occurrence_id, condominium_id, file_name, mime_type, file_size, content, drive_file_id, uploaded_by)
-     values($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+    `insert into occurrence_attachments(id, occurrence_id, condominium_id, file_name, mime_type, file_size, content, drive_file_id, uploaded_by, drive_condo_owned)
+     values($1,$2,$3,$4,$5,$6,$7,$8,$9,true)`,
     [randomUUID(), req.params.occurrenceId, condominiumId, req.file.originalname, req.file.mimetype, req.file.size, content, driveFileId, req.user?.id],
   );
   await logAudit(req, 'ocorrencias', 'attachment_uploaded', 'Enviou um anexo de ocorrência', { entityId: req.params.occurrenceId });
@@ -91,7 +84,7 @@ router.get('/:occurrenceId/:attachmentId/download', asyncHandler(async (req, res
   if (!file) return res.status(404).json({ message: 'Anexo não encontrado.' });
   let content = file.content;
   if (file.drive_file_id) {
-    try { content = await downloadDriveFile(file.drive_file_id); }
+    try { content = await downloadCondoFile(condominiumId, file.drive_file_id); }
     catch (error: any) { return res.status(502).json({ message: error?.message || 'Falha ao buscar o arquivo no Google Drive.' }); }
   }
   res.setHeader('Content-Type', file.mime_type);
@@ -114,7 +107,7 @@ router.delete('/:occurrenceId/:attachmentId', asyncHandler(async (req, res) => {
   }
 
   await query(`delete from occurrence_attachments where id=$1`, [req.params.attachmentId]);
-  if (attachment.rows[0].drive_file_id) await deleteDriveFile(attachment.rows[0].drive_file_id);
+  if (attachment.rows[0].drive_file_id) await deleteCondoFile(condominiumId, attachment.rows[0].drive_file_id);
   await logAudit(req, 'ocorrencias', 'attachment_deleted', 'Excluiu um anexo de ocorrência', { entityId: req.params.occurrenceId });
   return res.status(204).send();
 }));

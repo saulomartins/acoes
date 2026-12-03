@@ -7,6 +7,12 @@ import { google } from 'googleapis';
 // Google Drive. Abre o navegador, aguarda o login/consentimento, troca o
 // código pelo refresh token e grava GOOGLE_DRIVE_REFRESH_TOKEN no .env.
 // Rodar de novo só se o acesso for revogado manualmente na conta Google.
+//
+// LEGADO (desde 03/12/2026): essa conta não cria mais nenhum arquivo. Ela só
+// lê e apaga os arquivos antigos que criou, enquanto a migração os move para
+// o Drive da conta de cada condomínio (ver services/googleDriveService.ts).
+// Depois que todos os condomínios estiverem migrados, GOOGLE_DRIVE_REFRESH_TOKEN
+// pode ser removido.
 
 const PORT = 53682;
 const REDIRECT_URI = `http://localhost:${PORT}/oauth2callback`;
