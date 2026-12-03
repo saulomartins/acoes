@@ -11,8 +11,8 @@ import { decryptDriveToken, encryptDriveToken } from '../services/driveTokenCryp
 import { countPendingFiles, migrateCondominiumFilesToDrive } from '../services/driveMigrationService';
 
 // Conexão do Google Drive da conta do PRÓPRIO condomínio (ver
-// googleDriveService). Síndico conecta o do seu condomínio; admin geral, o de
-// qualquer um (condominiumId no corpo/consulta). Subsíndico só consulta.
+// googleDriveService). Síndico e subsíndico conectam o do seu condomínio;
+// admin geral, o de qualquer um (condominiumId no corpo/consulta).
 const router = Router();
 
 const STATE_AUDIENCE = 'google-drive-connect';
@@ -72,7 +72,7 @@ router.get('/condominiums', authenticate, authorize('admin_geral'), asyncHandler
   return res.json({ condominiums: items });
 }));
 
-router.post('/connect', authenticate, authorize('admin_geral', 'sindico'), asyncHandler(async (req, res) => {
+router.post('/connect', authenticate, authorize('admin_geral', 'sindico', 'subsindico'), asyncHandler(async (req, res) => {
   if (!isDriveOAuthConfigured()) return res.status(503).json({ message: 'Integração com o Google Drive não configurada no servidor.' });
   const condominiumId = condominiumIdFor(req);
   if (!condominiumId) return res.status(400).json({ message: 'Condomínio obrigatório.' });
@@ -129,7 +129,7 @@ router.get('/oauth/callback', asyncHandler(async (req, res) => {
   }
 }));
 
-router.post('/disconnect', authenticate, authorize('admin_geral', 'sindico'), asyncHandler(async (req, res) => {
+router.post('/disconnect', authenticate, authorize('admin_geral', 'sindico', 'subsindico'), asyncHandler(async (req, res) => {
   const condominiumId = condominiumIdFor(req);
   if (!condominiumId) return res.status(400).json({ message: 'Condomínio obrigatório.' });
   const current = await query<{ drive_refresh_token_enc: string | null }>(`select drive_refresh_token_enc from condominiums where id=$1`, [condominiumId]);
@@ -143,7 +143,7 @@ router.post('/disconnect', authenticate, authorize('admin_geral', 'sindico'), as
   return res.json({ message: 'Google Drive desconectado. Os documentos continuam no Drive do condomínio; novos anexos ficam bloqueados até conectar de novo.' });
 }));
 
-router.post('/migrate', authenticate, authorize('admin_geral', 'sindico'), asyncHandler(async (req, res) => {
+router.post('/migrate', authenticate, authorize('admin_geral', 'sindico', 'subsindico'), asyncHandler(async (req, res) => {
   const condominiumId = condominiumIdFor(req);
   if (!condominiumId) return res.status(400).json({ message: 'Condomínio obrigatório.' });
   const result = await migrateCondominiumFilesToDrive(condominiumId);

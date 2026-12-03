@@ -10,8 +10,8 @@ import { formatBrazilianDate } from '../utils/date';
 // "Google Drive do condomínio". Desde 03/12/2026 todo documento do condomínio
 // (prestação de contas, extratos, regimento, ocorrências, comprovantes de
 // acordo) é criado com a conta Google do PRÓPRIO condomínio, nunca com a conta
-// do Lar em Dia. O síndico conecta o do seu condomínio; o admin geral vê e
-// conecta o de qualquer um. Subsíndico só acompanha. Ver
+// do Lar em Dia. Síndico e subsíndico conectam o do seu condomínio; o admin geral vê
+// e conecta o de qualquer um. Ver
 // api/src/routes/googleDriveRoutes.ts e api/src/services/googleDriveService.ts.
 
 type DriveStatus = {
@@ -126,7 +126,7 @@ export default function GoogleDriveIntegrationGuide() {
   const { user, userToken } = useContext(AuthContext);
   const role = user?.role || '';
   const isAdmin = role === 'admin_geral';
-  const canManage = isAdmin || role === 'sindico';
+  const canManage = isAdmin || role === 'sindico' || role === 'subsindico';
   const [items, setItems] = useState<DriveStatus[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -161,7 +161,6 @@ export default function GoogleDriveIntegrationGuide() {
           <Text style={s.calloutText}>3. O sistema cria a pasta "Lar em Dia - {isAdmin ? 'nome do condomínio' : (items[0]?.condominiumName || 'nome do condomínio')}" com uma pasta para cada área:</Text>
           {FOLDERS.map(folder => <Text key={folder} style={s.folderLine}>📁 {folder}</Text>)}
           <Text style={s.calloutText}>Os documentos antigos são movidos para lá automaticamente.</Text>
-          {!canManage ? <Text style={s.calloutText}>Só o síndico pode conectar ou desconectar.</Text> : null}
         </View>
       </Panel>
       {error ? <Text style={s.error}>{error}</Text> : null}
