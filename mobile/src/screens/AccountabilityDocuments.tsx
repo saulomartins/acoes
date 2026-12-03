@@ -55,7 +55,9 @@ const shiftMonth = (month: string, delta: number) => { const [y, m] = month.spli
 type Form = { id: string | null; docType: string; date: string; provider: string; providerDocument: string; amount: string; description: string; file: PickedFile | null; fileName: string };
 const emptyForm = (): Form => ({ id: null, docType: 'nota_fiscal', date: todayBr(), provider: '', providerDocument: '', amount: brl(0), description: '', file: null, fileName: '' });
 
-export default function AccountabilityDocuments({ userToken }: { userToken: string }) {
+// refreshKey: a tela da prestação muda o valor depois de salvar, para a lista
+// mostrar na hora quais comprovantes entraram na prestação.
+export default function AccountabilityDocuments({ userToken, refreshKey = 0 }: { userToken: string; refreshKey?: number }) {
   const [month, setMonth] = useState(currentMonth());
   const [documents, setDocuments] = useState<AccountabilityDocument[]>([]);
   const [months, setMonths] = useState<MonthSummary[]>([]);
@@ -73,7 +75,7 @@ export default function AccountabilityDocuments({ userToken }: { userToken: stri
       setDocuments(response.documents); setMonths(response.months);
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Falha ao carregar os comprovantes.'); }
   }, [month, userToken]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load(); }, [load, refreshKey]);
 
   const totals = useMemo(() => ({
     amount: documents.reduce((sum, doc) => sum + Number(doc.amount_cents), 0),
