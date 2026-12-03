@@ -23,7 +23,7 @@ import { decryptDriveToken } from './driveTokenCrypto';
 const FOLDER_MIME_TYPE = 'application/vnd.google-apps.folder';
 export const DRIVE_SCOPES = ['https://www.googleapis.com/auth/drive.file', 'https://www.googleapis.com/auth/userinfo.email'];
 
-export const DRIVE_NOT_CONNECTED_MESSAGE = 'O Google Drive do condomínio ainda não foi conectado. O síndico conecta em "Google Drive do condomínio" (menu Cadastros), com a conta Google do condomínio.';
+export const DRIVE_NOT_CONNECTED_MESSAGE = 'O Google Drive do condomínio ainda não foi conectado. O síndico ou o subsíndico conecta em "Google Drive do condomínio" (menu Cadastros), com a conta Google do condomínio.';
 export const DRIVE_CONNECTION_LOST_MESSAGE = 'A conexão com o Google Drive do condomínio foi encerrada (a senha da conta mudou ou o acesso foi removido). Conecte de novo em "Google Drive do condomínio".';
 
 export class DriveNotConnectedError extends Error {
