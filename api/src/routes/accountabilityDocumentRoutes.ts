@@ -7,6 +7,7 @@ import { query, withTransaction } from '../db';
 import { logAudit } from '../services/auditService';
 import { uploadCondoFile, downloadCondoFile, deleteCondoFile, DriveNotConnectedError } from '../services/googleDriveService';
 import { parseFiscalDocumentText } from '../services/fiscalDocumentParser';
+import { readPdfText } from '../services/pdfText';
 import { DOC_TYPE_LABELS, defaultAttachmentKind } from '../services/accountabilityDocumentService';
 
 // "Comprovantes do mês" da prestação de contas: o síndico/subsíndico guarda
@@ -14,11 +15,6 @@ import { DOC_TYPE_LABELS, defaultAttachmentKind } from '../services/accountabili
 // no fechamento do mês cada comprovante vira despesa (ou anexo de uma) sem
 // redigitar. Enquanto não entra numa despesa, só a gestão vê. Ver
 // accountability_documents em schema.sql.
-// O index do pdf-parse roda um "modo de depuração" (abre um PDF de exemplo que
-// não existe) quando é carregado fora do CommonJS clássico; o módulo interno
-// não tem esse efeito colateral.
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const pdf: (buffer: Buffer) => Promise<{ text: string }> = require('pdf-parse/lib/pdf-parse.js');
 
 const router = Router();
 router.use(authenticate);
@@ -90,11 +86,11 @@ router.post('/parse', receiveFile, asyncHandler(async (req, res) => {
     return res.json({ suggestion: { found: [] }, readable: false, message: 'Foto ou imagem: não há texto para ler. Preencha os campos.' });
   }
   try {
-    const parsed = await pdf(req.file.buffer);
-    const suggestion = parseFiscalDocumentText(parsed.text || '');
+    const pdfText = await readPdfText(req.file.buffer);
+    const suggestion = parseFiscalDocumentText(pdfText);
     return res.json({
       suggestion,
-      readable: Boolean((parsed.text || '').trim()),
+      readable: Boolean(pdfText.trim()),
       message: suggestion.found.length ? `Lido do PDF: ${suggestion.found.join(', ')}. Confira antes de salvar.` : 'Não foi possível ler os dados deste PDF (pode ser uma digitalização). Preencha os campos.',
     });
   } catch {

@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { Router } from 'express';
 import multer from 'multer';
-import pdf from 'pdf-parse';
+import { readPdfText } from '../services/pdfText';
 import { authenticate, authorize } from '../middleware/auth';
 import { requireFeature } from '../middleware/requireFeature';
 import { asyncHandler } from '../middleware/asyncHandler';
@@ -221,7 +221,7 @@ router.get('/',asyncHandler(async(req,res)=>{if(!req.user?.condominiumId)return 
 
 router.post('/parse-pdf',authorize('sindico','subsindico'),upload.single('file'),asyncHandler(async(req,res)=>{
   if(!req.file||req.file.buffer.subarray(0,5).toString()!=='%PDF-')return res.status(400).json({message:'Envie um arquivo PDF válido.'});
-  const parsed=await pdf(req.file.buffer);const text=parsed.text.replace(/\u00a0/g,' ');const period=text.match(/(\d{2}\/\d{2})(?:\/\d{4})?\s*a\s*(\d{2}\/\d{2})(?:\/(\d{4}))?/i);const dates=[...text.matchAll(/(\d{2}\/\d{2}\/\d{4})\s*R?\$?\s*([\d.,]+)/g)];const year=period?.[3]||dates[0]?.[1].slice(-4)||String(new Date().getFullYear());const start=period?brToIso(`${period[1]}/${year}`):'';const end=period?brToIso(`${period[2]}/${year}`):'';const total=text.match(/Total\s*A\s*R\$?\s*([\d.,]+)/i)||text.match(/RECEITA[\s\S]{0,250}?R\$?\s*([\d.,]+)/i);
+  const text=(await readPdfText(req.file.buffer)).replace(/\u00a0/g,' ');const period=text.match(/(\d{2}\/\d{2})(?:\/\d{4})?\s*a\s*(\d{2}\/\d{2})(?:\/(\d{4}))?/i);const dates=[...text.matchAll(/(\d{2}\/\d{2}\/\d{4})\s*R?\$?\s*([\d.,]+)/g)];const year=period?.[3]||dates[0]?.[1].slice(-4)||String(new Date().getFullYear());const start=period?brToIso(`${period[1]}/${year}`):'';const end=period?brToIso(`${period[2]}/${year}`):'';const total=text.match(/Total\s*A\s*R\$?\s*([\d.,]+)/i)||text.match(/RECEITA[\s\S]{0,250}?R\$?\s*([\d.,]+)/i);
   const expenses=dates.map((match,index)=>{const before=text.slice(Math.max(0,match.index!-100),match.index).split(/\r?\n/).filter(Boolean).pop()||'';return{provider:before.trim().replace(/Empresa|Objetivo|Data|Valor/gi,'').trim()||`Prestador ${index+1}`,purpose:'Serviço/fornecimento',serviceDate:match[1],amountCents:moneyToCents(match[2])}}).filter(e=>e.amountCents>0);const count=(pattern:RegExp)=>Number(text.match(pattern)?.[1]||0);
   return res.json({draft:{referenceMonth:start.slice(0,7),periodStart:start,periodEnd:end,paidUnits:count(/(\d+)\s*(?:apartamentos?)?\s*que\s*pagaram/i),exemptUnits:count(/(\d+)\s*(?:apartamentos?)?\s*isentos/i),unpaidUnits:count(/(\d+)\s*(?:apartamentos?)?\s*(?:que\s*)?n[aã]o\s*pag/i),receivedAmountCents:total?moneyToCents(total[1]):0,expenses,sourceFileName:req.file.originalname},warnings:expenses.length?[]:['Nenhuma despesa foi reconhecida automaticamente. Revise os dados.']});
 }));
