@@ -15,10 +15,9 @@ import { decryptDriveToken } from './driveTokenCrypto';
 // Na conexão o sistema cria a pasta "Lar em Dia - <condomínio>" e, dentro
 // dela, uma subpasta por mês (AAAA-MM).
 //
-// A conta da plataforma (GOOGLE_DRIVE_REFRESH_TOKEN) só é usada para LER e
-// APAGAR arquivos antigos que ela criou antes dessa mudança, enquanto a
-// migração (driveMigrationService) os copia para o condomínio. Nunca para
-// criar arquivo novo.
+// A conta da plataforma não tem mais nenhum acesso ao Drive: os arquivos que
+// ela criou antes dessa mudança foram migrados para os condomínios e o acesso
+// dela (GOOGLE_DRIVE_*, cliente "computador") foi removido em 03/12/2026.
 
 const FOLDER_MIME_TYPE = 'application/vnd.google-apps.folder';
 export const DRIVE_SCOPES = ['https://www.googleapis.com/auth/drive.file', 'https://www.googleapis.com/auth/userinfo.email'];
@@ -34,8 +33,9 @@ export class DriveNotConnectedError extends Error {
 // OAuth do condomínio
 // ---------------------------------------------------------------------------
 
-const oauthClientId = () => process.env.GOOGLE_OAUTH_CLIENT_ID || config.googleDrive.clientId;
-const oauthClientSecret = () => process.env.GOOGLE_OAUTH_CLIENT_SECRET || config.googleDrive.clientSecret;
+// Cliente OAuth "Aplicativo da Web" do projeto Lar em Dia no Google Cloud.
+const oauthClientId = () => process.env.GOOGLE_OAUTH_CLIENT_ID || '';
+const oauthClientSecret = () => process.env.GOOGLE_OAUTH_CLIENT_SECRET || '';
 export const driveRedirectUri = () => `${config.apiPublicUrl.replace(/\/$/, '')}/google-drive/oauth/callback`;
 export const isDriveOAuthConfigured = () => Boolean(oauthClientId() && oauthClientSecret());
 
@@ -100,7 +100,6 @@ const monthFolderCache = new Map<string, string>();
 
 const isInvalidGrant = (error: any) => /invalid_grant|unauthorized_client|Token has been expired or revoked/i.test(String(error?.response?.data?.error || error?.message || ''));
 const isNotFound = (error: any) => Number(error?.code || error?.response?.status) === 404;
-const isAccessError = (error: any) => [401, 403, 404].includes(Number(error?.code || error?.response?.status));
 
 export const getCondoDrive = async (condominiumId: string): Promise<CondoDrive> => {
   if (!isDriveOAuthConfigured()) throw new DriveNotConnectedError('Integração com o Google Drive não configurada no servidor.');
@@ -227,60 +226,18 @@ export const getCondoFileSize = async (condominiumId: string, fileId: string): P
   return response.data.size ? Number(response.data.size) : null;
 });
 
-// Lê um arquivo do condomínio. Arquivo antigo, ainda da conta da plataforma
-// (a conta do condomínio não o enxerga), é lido pela plataforma até a
-// migração movê-lo.
-export const downloadCondoFile = async (condominiumId: string, fileId: string): Promise<Buffer> => {
-  let condoError: unknown = null;
-  try {
-    const condo = await getCondoDrive(condominiumId);
-    const response = await condo.drive.files.get({ fileId, alt: 'media' }, { responseType: 'arraybuffer' });
-    return Buffer.from(response.data as ArrayBuffer);
-  } catch (error) {
-    condoError = error;
-    if (!(error instanceof DriveNotConnectedError) && !isAccessError(error) && !isInvalidGrant(error)) throw error;
-  }
-  if (isPlatformDriveConfigured()) {
-    try { return await downloadPlatformFile(fileId); } catch { /* cai no erro do condomínio */ }
-  }
-  if (isInvalidGrant(condoError)) throw new DriveNotConnectedError(DRIVE_CONNECTION_LOST_MESSAGE);
-  throw condoError instanceof Error ? condoError : new Error('Falha ao buscar o arquivo no Google Drive.');
-};
+// Lê um arquivo do Drive do condomínio.
+export const downloadCondoFile = async (condominiumId: string, fileId: string): Promise<Buffer> => withConnectionCheck(async () => {
+  const condo = await getCondoDrive(condominiumId);
+  const response = await condo.drive.files.get({ fileId, alt: 'media' }, { responseType: 'arraybuffer' });
+  return Buffer.from(response.data as ArrayBuffer);
+});
 
-// Melhor esforço: apaga da conta do condomínio e, se for arquivo antigo, da
-// plataforma. Nunca bloqueia a operação principal.
+// Melhor esforço: apaga do Drive do condomínio. Nunca bloqueia a operação
+// principal (upload de substituição ou exclusão).
 export const deleteCondoFile = async (condominiumId: string, fileId: string): Promise<void> => {
   try {
     const condo = await getCondoDrive(condominiumId);
     await condo.drive.files.delete({ fileId });
-    return;
-  } catch { /* segue para a plataforma */ }
-  await deletePlatformFile(fileId);
-};
-
-// ---------------------------------------------------------------------------
-// Conta da plataforma — SOMENTE leitura/exclusão de arquivos antigos
-// ---------------------------------------------------------------------------
-
-let platformClient: drive_v3.Drive | null = null;
-export const isPlatformDriveConfigured = () =>
-  Boolean(config.googleDrive.clientId && config.googleDrive.clientSecret && config.googleDrive.refreshToken);
-
-const getPlatformDrive = (): drive_v3.Drive => {
-  if (platformClient) return platformClient;
-  if (!isPlatformDriveConfigured()) throw new Error('Conta antiga do Google Drive da plataforma não configurada.');
-  const auth = new google.auth.OAuth2(config.googleDrive.clientId, config.googleDrive.clientSecret);
-  auth.setCredentials({ refresh_token: config.googleDrive.refreshToken });
-  platformClient = google.drive({ version: 'v3', auth });
-  return platformClient;
-};
-
-export const downloadPlatformFile = async (fileId: string): Promise<Buffer> => {
-  const response = await getPlatformDrive().files.get({ fileId, alt: 'media', supportsAllDrives: true }, { responseType: 'arraybuffer' });
-  return Buffer.from(response.data as ArrayBuffer);
-};
-
-export const deletePlatformFile = async (fileId: string): Promise<void> => {
-  if (!isPlatformDriveConfigured()) return;
-  try { await getPlatformDrive().files.delete({ fileId, supportsAllDrives: true }); } catch { /* melhor esforço */ }
+  } catch { /* arquivo já removido ou Drive indisponível */ }
 };

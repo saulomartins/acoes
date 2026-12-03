@@ -45,11 +45,6 @@ export const config = {
     tokenPath: process.env.INTER_TOKEN_PATH || '/oauth/v2/token',
     scopes: process.env.INTER_SCOPES || 'boleto-cobranca.write boleto-cobranca.read',
   },
-  googleDrive: {
-    clientId: process.env.GOOGLE_DRIVE_CLIENT_ID || '',
-    clientSecret: process.env.GOOGLE_DRIVE_CLIENT_SECRET || '',
-    refreshToken: process.env.GOOGLE_DRIVE_REFRESH_TOKEN || '',
-  },
   // Cobrança da fatura da plataforma via Pix, conta pessoa física do dono
   // da plataforma (sem split/marketplace — o valor cai direto nessa
   // conta). Sem accessToken configurado, checkAndSendPlatformInvoice pula a
