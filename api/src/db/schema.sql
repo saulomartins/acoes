@@ -1794,3 +1794,36 @@ alter table accountability_report_statements add column if not exists drive_cond
 alter table occurrence_attachments add column if not exists drive_condo_owned boolean not null default false;
 alter table regulation_documents add column if not exists drive_condo_owned boolean not null default false;
 alter table debt_agreement_payment_corrections add column if not exists drive_condo_owned boolean not null default false;
+
+-- Comprovantes do mês (desde 03/12/2026): nota fiscal, recibo, comprovante de
+-- pagamento etc. guardados pelo síndico/subsíndico NA HORA em que chegam, para
+-- montar a prestação de contas no fim do mês sem redigitar. O arquivo vai para
+-- o Drive do condomínio (Prestação de contas/AAAA-MM). Enquanto expense_id é
+-- nulo o comprovante está "aguardando prestação" e só a gestão vê; ao entrar
+-- numa despesa ele vira o anexo dela (accountability_expense_attachments
+-- aponta para o MESMO arquivo do Drive) e segue a visibilidade dos anexos.
+-- Despesa ou prestação excluída: on delete set null devolve o comprovante para
+-- "aguardando".
+create table if not exists accountability_documents (
+  id uuid primary key default gen_random_uuid(),
+  condominium_id uuid not null references condominiums(id) on delete cascade,
+  doc_type text not null check (doc_type in ('nota_fiscal','recibo','comprovante_pagamento','orcamento','outro')),
+  document_date date not null,
+  reference_month date not null,
+  provider text not null,
+  provider_document text,
+  amount_cents bigint not null check (amount_cents > 0),
+  description text,
+  file_name text not null,
+  mime_type text not null check (mime_type in ('application/pdf','image/jpeg','image/png','image/webp')),
+  file_size integer not null check (file_size > 0 and file_size <= 10485760),
+  drive_file_id text not null,
+  expense_id uuid references accountability_expenses(id) on delete set null,
+  attachment_kind text check (attachment_kind in ('receipt','proof')),
+  uploaded_by uuid references users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists accountability_documents_month_idx on accountability_documents(condominium_id, reference_month desc, document_date);
+create index if not exists accountability_documents_expense_idx on accountability_documents(expense_id) where expense_id is not null;
+create index if not exists accountability_documents_drive_idx on accountability_documents(drive_file_id);
