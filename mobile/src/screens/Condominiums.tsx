@@ -19,7 +19,8 @@ type Condominium = {
   phone: string | null;
   email: string | null;
   created_at: string;
-  google_drive_folder_id: string | null;
+  drive_connected?: boolean;
+  drive_account_email?: string | null;
 };
 
 type CondominiumResponse = {
@@ -114,10 +115,6 @@ export default function Condominiums({ navigation }: any) {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [editingId, setEditingId] = useState('');
-  const [googleDriveFolderUrl, setGoogleDriveFolderUrl] = useState('');
-  const [driveTesting, setDriveTesting] = useState(false);
-  const [driveNotice, setDriveNotice] = useState('');
-  const [driveError, setDriveError] = useState('');
 
   const [whatsappPhoneNumberId, setWhatsappPhoneNumberId] = useState('');
   const [whatsappAccessToken, setWhatsappAccessToken] = useState('');
@@ -177,7 +174,6 @@ export default function Condominiums({ navigation }: any) {
           address: address.trim() || null,
           phone: phone.replace(/\D/g, '') || null,
           email: email.trim() || null,
-          googleDriveFolderUrl: googleDriveFolderUrl.trim() || null,
         }),
       });
       await load();
@@ -194,7 +190,6 @@ export default function Condominiums({ navigation }: any) {
         setPhone('');
         setEmail('');
         setPostalCode('');
-        setGoogleDriveFolderUrl('');
         setEditingId('');
         setSuccess('Condominio atualizado.');
       }
@@ -225,9 +220,6 @@ export default function Condominiums({ navigation }: any) {
     setAddress(item.address || '');
     setPhone(item.phone ? formatPhone(item.phone) : '');
     setEmail(item.email || '');
-    setGoogleDriveFolderUrl(item.google_drive_folder_id || '');
-    setDriveNotice('');
-    setDriveError('');
     setError(null);
     setSuccess(null);
     resetWhatsappForm();
@@ -299,46 +291,9 @@ export default function Condominiums({ navigation }: any) {
     setPhone('');
     setEmail('');
     setPostalCode('');
-    setGoogleDriveFolderUrl('');
-    setDriveNotice('');
-    setDriveError('');
     resetWhatsappForm();
     setFeatures(null);
     setFeaturesError('');
-  };
-
-  const testGoogleDrive = async () => {
-    if (!userToken || !editingId) return;
-    setDriveTesting(true);
-    setDriveError('');
-    setDriveNotice('');
-    try {
-      const response = await apiRequest<{ ok: boolean; folderName: string }>(`/condominiums/${editingId}/google-drive/test`, userToken, { method: 'POST', body: JSON.stringify({ googleDriveFolderUrl }) });
-      setDriveNotice(`Pasta acessível: "${response.folderName}". Salve o condomínio para ativar (os arquivos guardados no sistema vão para ela em seguida).`);
-    } catch (e) {
-      setDriveError(e instanceof Error ? e.message : 'Falha ao testar a pasta do Google Drive.');
-    } finally {
-      setDriveTesting(false);
-    }
-  };
-
-  // Leva para o Drive os arquivos da prestação de contas que ainda estão no
-  // banco. Usa a pasta JÁ SALVA do condomínio — salve antes de mover.
-  const migrateToDrive = async () => {
-    if (!userToken || !editingId) return;
-    setDriveTesting(true);
-    setDriveError('');
-    setDriveNotice('');
-    try {
-      const response = await apiRequest<{ moved: number; failed: number; skipped?: string; remainingInDatabase: number }>(`/condominiums/${editingId}/google-drive/migrate`, userToken, { method: 'POST' });
-      if (response.skipped && !response.moved) setDriveError(`${response.skipped} Salve a pasta antes de mover os arquivos.`);
-      else if (response.failed) setDriveError(`${response.moved} arquivo(s) movido(s); ${response.failed} falharam e continuam guardados no sistema (tente de novo).`);
-      else setDriveNotice(response.remainingInDatabase ? `${response.moved} arquivo(s) movido(s); ${response.remainingInDatabase} ainda no sistema.` : `${response.moved} arquivo(s) movido(s). Nenhum arquivo ficou guardado no sistema.`);
-    } catch (e) {
-      setDriveError(e instanceof Error ? e.message : 'Falha ao mover os arquivos para o Google Drive.');
-    } finally {
-      setDriveTesting(false);
-    }
   };
 
   const saveWhatsappIntegration = async () => {
@@ -387,7 +342,7 @@ export default function Condominiums({ navigation }: any) {
   };
 
   const tourSteps: TourStep[] = [
-    { key: 'form', title: 'Cadastrar ou editar condomínio', description: 'Nome é o único campo obrigatório pra salvar. CNPJ, telefone/WhatsApp e e-mail são opcionais. Preencha o CEP e toque em "Buscar CEP" pra autocompletar o endereço pelo ViaCEP (só preenche se o campo de endereço ainda estiver vazio). O link da pasta do Google Drive é usado na Prestação de Contas: compartilhe a pasta como Editor com laremdia.condominio@gmail.com e cole o link aqui — deixando em branco, os anexos continuam sendo guardados no próprio sistema.' },
+    { key: 'form', title: 'Cadastrar ou editar condomínio', description: 'Nome é o único campo obrigatório pra salvar. CNPJ, telefone/WhatsApp e e-mail são opcionais. Preencha o CEP e toque em "Buscar CEP" pra autocompletar o endereço pelo ViaCEP (só preenche se o campo de endereço ainda estiver vazio). Os documentos do condomínio ficam no Google Drive da conta do próprio condomínio: depois de cadastrar, conecte essa conta na tela "Google Drive do condomínio" (menu Cadastros).' },
     { key: 'whatsapp', title: 'Integração WhatsApp Business', description: 'Só aparece depois de salvar o condomínio (cadastre primeiro, configure depois, ao editar). Liga o envio automático dos comunicados de débito pelo número oficial do condomínio via API oficial da Meta (Cloud API), em vez de abrir o WhatsApp pessoal de quem está operando. Exige Phone Number ID, token de acesso (fica oculto depois de salvo — só digite um novo se quiser trocar), nome e idioma do template já aprovado na Meta, e o toggle "Integração ativa". Depois de salvar, use "Enviar mensagem de teste" pra confirmar que está funcionando.' },
     { key: 'features', title: 'Funcionalidades ativas', description: 'Liga e desliga o que este condomínio pode usar no app — por padrão tudo vem ativado ao cadastrar. Desligar uma funcionalidade some do menu e bloqueia o acesso pra síndico, subsíndico, proprietário e inquilino daquele condomínio. Itens recuados com "↳" dependem da funcionalidade indicada em "Depende de" (ex.: "Gestão de débitos" depende de "Gestão de cobranças"): pra desligar uma funcionalidade de nível mais alto, desligue antes as que dependem dela.' },
     { key: 'list', title: 'Condomínios cadastrados', description: 'Cada card mostra CNPJ, endereço, telefone e e-mail. "Editar" abre o formulário acima já preenchido — e libera os painéis de WhatsApp e Funcionalidades. "Excluir" só funciona se o condomínio não tiver nenhuma pessoa ou registro vinculado; caso contrário a API recusa e explica o que precisa ser removido antes.' },
@@ -433,19 +388,12 @@ export default function Condominiums({ navigation }: any) {
           <TextField label="Endereço completo" hint="Rua, número, bairro, cidade e UF." placeholder="Rua Exemplo, 100 - Centro, Cidade/UF" value={address} onChangeText={setAddress} />
         </FormFieldFull>
         <FormFieldFull>
-          <Text style={styles.fieldLabel}>Pasta do Google Drive (Prestação de Contas)</Text>
-          <View style={styles.cepRow}>
-            <TextInput placeholder="https://drive.google.com/drive/folders/..." value={googleDriveFolderUrl} onChangeText={setGoogleDriveFolderUrl} style={[styles.input,styles.cepInput]} autoCapitalize="none" />
-            {editingId && googleDriveFolderUrl.trim() ? (
-              <>
-                <Pressable onPress={testGoogleDrive} disabled={driveTesting} style={[styles.cepButton,driveTesting&&styles.cepButtonDisabled]}><Text style={styles.cepButtonText}>{driveTesting?'Testando...':'Testar pasta'}</Text></Pressable>
-                <Pressable onPress={migrateToDrive} disabled={driveTesting} style={[styles.cepButton,driveTesting&&styles.cepButtonDisabled]}><Text style={styles.cepButtonText}>Mover arquivos</Text></Pressable>
-              </>
-            ) : null}
-          </View>
-          <Text style={styles.whatsappHint}>Obrigatória: todos os arquivos do condomínio (prestação de contas, PDF do regimento e anexos de ocorrência) ficam só nela. Sem pasta, ninguém consegue anexar. Cole o link da pasta do Drive do condomínio, compartilhada como Editor com laremdia.condominio@gmail.com. Ao salvar, os arquivos que ainda estiverem no sistema são levados para o Drive automaticamente ("Mover arquivos" faz isso na hora e mostra o resultado).</Text>
-          {driveError ? <Text style={styles.error}>{driveError}</Text> : null}
-          {driveNotice ? <Text style={styles.success}>{driveNotice}</Text> : null}
+          <Text style={styles.fieldLabel}>Google Drive do condomínio</Text>
+          {editingId ? (() => {
+            const current = items.find(item => item.id === editingId);
+            return <Text style={styles.whatsappHint}>{current?.drive_connected ? `Conectado à conta ${current.drive_account_email || 'do condomínio'}.` : 'Não conectado: ninguém consegue anexar documentos neste condomínio.'} Os documentos ficam na conta Google do próprio condomínio, nunca na do Lar em Dia. Para conectar, trocar a conta ou mover documentos antigos, use a tela "Google Drive do condomínio" (menu Cadastros).</Text>;
+          })() : <Text style={styles.whatsappHint}>Depois de cadastrar, conecte a conta Google do condomínio na tela "Google Drive do condomínio" (menu Cadastros). Sem isso, ninguém consegue anexar documentos.</Text>}
+          {editingId ? <Pressable onPress={() => navigation.navigate('GoogleDriveIntegrationGuide')} style={styles.cepButton}><Text style={styles.cepButtonText}>Abrir Google Drive do condomínio</Text></Pressable> : null}
         </FormFieldFull>
         {error ? <Text style={styles.error}>{error}</Text> : null}
         {success ? <Text style={styles.success}>{success}</Text> : null}

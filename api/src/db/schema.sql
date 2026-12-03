@@ -1768,3 +1768,29 @@ create table if not exists login_failures (
   window_reset_at timestamptz not null,
   locked_until timestamptz
 );
+
+-- Google Drive na conta do PRÓPRIO condomínio (desde 03/12/2026). No Drive
+-- comum, quem envia o arquivo é o dono dele: enviar com a conta da plataforma
+-- (laremdia.condominio@gmail.com) para uma pasta compartilhada deixava a
+-- plataforma como dona e pagadora do espaço de todos os documentos. Agora cada
+-- condomínio conecta a própria conta Google (OAuth, escopo drive.file — o
+-- sistema só enxerga o que ele mesmo criou), o sistema cria nela a pasta
+-- "Lar em Dia - <condomínio>" e todo arquivo é criado com essa conta.
+-- drive_refresh_token_enc: refresh token cifrado (AES-256-GCM, ver
+-- driveTokenCrypto.ts). google_drive_folder_id fica só como referência da
+-- pasta antiga (arquivos da plataforma ainda não migrados).
+alter table condominiums add column if not exists drive_refresh_token_enc text;
+alter table condominiums add column if not exists drive_account_email text;
+alter table condominiums add column if not exists drive_folder_id text;
+alter table condominiums add column if not exists drive_connected_at timestamptz;
+alter table condominiums add column if not exists drive_connected_by uuid references users(id) on delete set null;
+
+-- true = o arquivo foi criado com a conta do condomínio. false com
+-- drive_file_id preenchido = arquivo antigo, criado pela conta da plataforma,
+-- que a migração (driveMigrationService) ainda vai copiar para o condomínio e
+-- apagar da plataforma.
+alter table accountability_expense_attachments add column if not exists drive_condo_owned boolean not null default false;
+alter table accountability_report_statements add column if not exists drive_condo_owned boolean not null default false;
+alter table occurrence_attachments add column if not exists drive_condo_owned boolean not null default false;
+alter table regulation_documents add column if not exists drive_condo_owned boolean not null default false;
+alter table debt_agreement_payment_corrections add column if not exists drive_condo_owned boolean not null default false;

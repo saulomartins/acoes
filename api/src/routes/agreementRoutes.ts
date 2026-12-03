@@ -13,8 +13,7 @@ import { getBillingRules, calculateLateFee } from '../services/lateFeeService';
 import { notifyNewInvoice } from '../services/invoiceReminderService';
 import { logAudit } from '../services/auditService';
 import { getOwnedUnitIds } from '../services/unitOwnershipService';
-import { findOrCreateMonthFolder, uploadDriveFile, downloadDriveFile, deleteDriveFile } from '../services/googleDriveService';
-import { DRIVE_REQUIRED_MESSAGE } from '../services/driveMigrationService';
+import { uploadCondoFile, downloadCondoFile, deleteCondoFile, currentMonthSaoPaulo, DriveNotConnectedError } from '../services/googleDriveService';
 
 const router = Router();
 const receiptUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
@@ -727,7 +726,7 @@ router.post('/:id/payment-corrections', authorize('sindico', 'subsindico'), rece
   if (reason.length > 1000) return res.status(400).json({ message: 'O motivo deve ter no máximo 1000 caracteres.' });
   if (req.file && !RECEIPT_MIME_TYPES.includes(req.file.mimetype)) return res.status(400).json({ message: 'Envie o comprovante em JPG, PNG, WEBP ou PDF de até 10 MB.' });
 
-  const agreementResult = await query<any>(`select a.*,c.google_drive_folder_id from debt_agreements a join condominiums c on c.id=a.condominium_id where a.id=$1 and a.condominium_id=$2`, [agreementId, condominiumId]);
+  const agreementResult = await query<any>(`select a.* from debt_agreements a where a.id=$1 and a.condominium_id=$2`, [agreementId, condominiumId]);
   const agreement = agreementResult.rows[0];
   if (!agreement) return res.status(404).json({ message: 'Acordo não encontrado.' });
   if (!['accepted', 'active', 'at_risk'].includes(agreement.status)) return res.status(409).json({ message: 'Só é possível corrigir pagamentos de um acordo aceito ou ativo.' });
@@ -757,13 +756,12 @@ router.post('/:id/payment-corrections', authorize('sindico', 'subsindico'), rece
   // é apagado para não sobrar órfão.
   let driveFileId: string | null = null;
   if (req.file) {
-    if (!agreement.google_drive_folder_id) return res.status(400).json({ message: DRIVE_REQUIRED_MESSAGE });
     try {
-      const folderId = await findOrCreateMonthFolder(agreement.google_drive_folder_id, isoDate(new Date()));
       const fileName = `Acordo ${code} - comprovante parcela ${precheck.to.installment_number} paga no boleto da parcela ${precheck.from.installment_number} - ${req.file.originalname}`;
-      driveFileId = await uploadDriveFile(folderId, fileName, req.file.mimetype, req.file.buffer);
+      driveFileId = await uploadCondoFile(condominiumId, { area: 'acordos', referenceMonth: currentMonthSaoPaulo(), fileName, mimeType: req.file.mimetype, buffer: req.file.buffer });
     } catch (error: any) {
-      return res.status(502).json({ message: error?.message || 'Falha ao enviar o comprovante para o Google Drive.' });
+      if (error instanceof DriveNotConnectedError) return res.status(400).json({ message: error.message });
+      return res.status(502).json({ message: error?.message || 'Falha ao enviar o comprovante para o Google Drive do condomínio.' });
     }
   }
 
@@ -792,15 +790,15 @@ router.post('/:id/payment-corrections', authorize('sindico', 'subsindico'), rece
         await client.query(`update invoices set cancellation_reason=coalesce(cancellation_reason,$2) where id=$1`, [replacedInvoiceId, replacedReason]);
       }
       await client.query(
-        `insert into debt_agreement_payment_corrections(condominium_id,agreement_id,paid_invoice_id,from_installment_id,to_installment_id,from_installment_number,to_installment_number,replaced_invoice_id,reason,receipt_file_name,receipt_mime_type,receipt_file_size,receipt_drive_file_id,created_by)
-         values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+        `insert into debt_agreement_payment_corrections(condominium_id,agreement_id,paid_invoice_id,from_installment_id,to_installment_id,from_installment_number,to_installment_number,replaced_invoice_id,reason,receipt_file_name,receipt_mime_type,receipt_file_size,receipt_drive_file_id,drive_condo_owned,created_by)
+         values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$15,$14)`,
         [condominiumId, agreementId, from.invoice_id, from.id, to.id, from.installment_number, to.installment_number, replacedInvoiceId, reason,
-          req.file?.originalname || null, req.file?.mimetype || null, req.file?.size || null, driveFileId, req.user?.id],
+          req.file?.originalname || null, req.file?.mimetype || null, req.file?.size || null, driveFileId, req.user?.id, Boolean(driveFileId)],
       );
       return { from, to, replacedOpen };
     });
   } catch (error: any) {
-    if (driveFileId) await deleteDriveFile(driveFileId).catch(() => {});
+    if (driveFileId) await deleteCondoFile(condominiumId, driveFileId);
     if (error?.status === 409) return res.status(409).json({ message: error.message });
     throw error;
   }
@@ -830,7 +828,7 @@ router.get('/:id/payment-corrections/:correctionId/receipt', authorize('sindico'
   const file = result.rows[0];
   if (!file?.receipt_drive_file_id) return res.status(404).json({ message: 'Comprovante não encontrado.' });
   let content: Buffer;
-  try { content = await downloadDriveFile(file.receipt_drive_file_id); }
+  try { content = await downloadCondoFile(String(req.user?.condominiumId), file.receipt_drive_file_id); }
   catch (error: any) { return res.status(502).json({ message: error?.message || 'Falha ao buscar o comprovante no Google Drive.' }); }
   res.setHeader('Content-Type', file.receipt_mime_type || 'application/octet-stream');
   res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(file.receipt_file_name || 'comprovante')}`);

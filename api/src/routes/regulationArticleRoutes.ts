@@ -7,8 +7,7 @@ import { asyncHandler } from '../middleware/asyncHandler';
 import { query } from '../db';
 import { logAudit } from '../services/auditService';
 import { STARTER_REGULATION_TEMPLATE } from '../db/seeds/regulationArticleTemplate';
-import { uploadDriveFile, downloadDriveFile, deleteDriveFile } from '../services/googleDriveService';
-import { DRIVE_REQUIRED_MESSAGE } from '../services/driveMigrationService';
+import { uploadCondoFile, downloadCondoFile, deleteCondoFile, DriveNotConnectedError } from '../services/googleDriveService';
 
 const router = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024, files: 1 } });
@@ -36,7 +35,7 @@ router.get('/document', asyncHandler(async (req, res) => {
   if (!file) return res.status(404).json({ message: 'O regimento interno em PDF ainda não foi enviado.' });
   let content = file.content;
   if (file.drive_file_id) {
-    try { content = await downloadDriveFile(file.drive_file_id); }
+    try { content = await downloadCondoFile(String(req.user?.condominiumId), file.drive_file_id); }
     catch (error: any) { return res.status(502).json({ message: error?.message || 'Falha ao buscar o regimento no Google Drive.' }); }
   }
   res.setHeader('Content-Type', 'application/pdf');
@@ -128,24 +127,21 @@ router.post('/document', receivePdf, asyncHandler(async (req, res) => {
   if (!req.file || req.file.mimetype !== 'application/pdf' || req.file.buffer.subarray(0, 5).toString() !== '%PDF-') {
     return res.status(400).json({ message: 'Envie o regimento interno em PDF, com até 20 MB.' });
   }
-  const condominium = await query<{ google_drive_folder_id: string | null }>(`select google_drive_folder_id from condominiums where id=$1`, [condominiumId]);
-  const rootFolderId = condominium.rows[0]?.google_drive_folder_id;
-  // Arquivo sempre no Google Drive do condomínio (desde 24/10/2026).
-  if (!rootFolderId) return res.status(400).json({ message: DRIVE_REQUIRED_MESSAGE });
+  // Arquivo sempre no Google Drive da conta do próprio condomínio (desde 03/12/2026).
   const previous = await query<{ drive_file_id: string | null }>(`select drive_file_id from regulation_documents where condominium_id=$1`, [condominiumId]);
-  let driveFileId: string | null = null;
-  let content: Buffer | null = req.file.buffer;
-  if (rootFolderId) {
-    try { driveFileId = await uploadDriveFile(rootFolderId, req.file.originalname, 'application/pdf', req.file.buffer); content = null; }
-    catch (error: any) { return res.status(502).json({ message: error?.message || 'Falha ao enviar o regimento para o Google Drive. Verifique a pasta configurada para este condomínio.' }); }
+  let driveFileId: string;
+  try { driveFileId = await uploadCondoFile(condominiumId, { area: 'regimento', referenceMonth: null, fileName: req.file.originalname, mimeType: 'application/pdf', buffer: req.file.buffer }); }
+  catch (error: any) {
+    if (error instanceof DriveNotConnectedError) return res.status(400).json({ message: error.message });
+    return res.status(502).json({ message: error?.message || 'Falha ao enviar o regimento para o Google Drive do condomínio.' });
   }
   await query(
-    `insert into regulation_documents(condominium_id,file_name,file_size,content,drive_file_id,uploaded_by) values($1,$2,$3,$4,$5,$6)
-     on conflict(condominium_id) do update set file_name=excluded.file_name,file_size=excluded.file_size,content=excluded.content,
-       drive_file_id=excluded.drive_file_id,uploaded_by=excluded.uploaded_by,created_at=now()`,
-    [condominiumId, req.file.originalname, req.file.size, content, driveFileId, req.user?.id || null],
+    `insert into regulation_documents(condominium_id,file_name,file_size,content,drive_file_id,uploaded_by,drive_condo_owned) values($1,$2,$3,null,$4,$5,true)
+     on conflict(condominium_id) do update set file_name=excluded.file_name,file_size=excluded.file_size,content=null,
+       drive_file_id=excluded.drive_file_id,uploaded_by=excluded.uploaded_by,drive_condo_owned=true,created_at=now()`,
+    [condominiumId, req.file.originalname, req.file.size, driveFileId, req.user?.id || null],
   );
-  if (previous.rows[0]?.drive_file_id && previous.rows[0].drive_file_id !== driveFileId) await deleteDriveFile(previous.rows[0].drive_file_id);
+  if (previous.rows[0]?.drive_file_id && previous.rows[0].drive_file_id !== driveFileId) await deleteCondoFile(condominiumId, previous.rows[0].drive_file_id);
   await logAudit(req, 'regimento', 'attachment_uploaded', `${previous.rows[0] ? 'Substituiu' : 'Enviou'} o PDF do regimento interno (${req.file.originalname})`, {});
   return res.status(201).json({ message: 'Regimento interno armazenado.' });
 }));
@@ -156,7 +152,7 @@ router.delete('/document', asyncHandler(async (req, res) => {
     [scopedCondominiumId(req)],
   );
   if (!existing.rows[0]) return res.status(404).json({ message: 'Não há PDF do regimento interno para excluir.' });
-  if (existing.rows[0].drive_file_id) await deleteDriveFile(existing.rows[0].drive_file_id);
+  if (existing.rows[0].drive_file_id) await deleteCondoFile(String(scopedCondominiumId(req)), existing.rows[0].drive_file_id);
   await logAudit(req, 'regimento', 'attachment_deleted', `Excluiu o PDF do regimento interno (${existing.rows[0].file_name})`, {});
   return res.status(204).send();
 }));
