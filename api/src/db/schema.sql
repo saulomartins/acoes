@@ -294,6 +294,23 @@ create table if not exists space_schedule_blocks (
   check (ends_at > starts_at)
 );
 
+-- Se o espaço aceita convidados de fora do condomínio. Espaços antigos ficam
+-- com true (comportamento de antes); o síndico escolhe ao cadastrar/editar.
+alter table reservable_spaces add column if not exists allows_external_guests boolean not null default true;
+
+-- Lista de convidados informada pelo morador ao solicitar a reserva. O total
+-- (solicitante + convidados) não pode passar da capacidade do espaço.
+create table if not exists space_reservation_guests (
+  id uuid primary key default gen_random_uuid(),
+  condominium_id uuid not null references condominiums(id) on delete cascade,
+  reservation_id uuid not null references space_reservations(id) on delete cascade,
+  name text not null check (char_length(name) between 2 and 120),
+  document text check (document is null or char_length(document) <= 30),
+  position integer not null default 0,
+  created_at timestamptz not null default now()
+);
+create index if not exists space_reservation_guests_reservation_idx on space_reservation_guests(reservation_id, position);
+
 create index if not exists reservable_spaces_condo_idx on reservable_spaces(condominium_id, active, name);
 create index if not exists space_reservations_schedule_idx on space_reservations(space_id, starts_at, ends_at) where status in ('pending','approved');
 create index if not exists space_schedule_blocks_idx on space_schedule_blocks(space_id, starts_at, ends_at);
