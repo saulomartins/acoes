@@ -2,13 +2,14 @@ import cron from 'node-cron';
 import { query } from '../db';
 import { migrateAllCondominiumFilesToDrive } from '../services/driveMigrationService';
 import { notifyDueSoonInvoices, transitionOverdueInvoices } from '../services/invoiceReminderService';
+import { syncStaleInterInvoices } from '../routes/invoiceRoutes';
 import { generatePlatformInvoices, notifyPlatformInvoiceReminders, reconcilePlatformInvoices, renewExpiredPlatformInvoicePix } from '../services/platformInvoiceService';
 import { notifyPlatformSuspensionReminders } from '../services/platformSuspensionService';
 
 const runDailyChecks = async () => {
   try {
     const dueSoon = await notifyDueSoonInvoices();
-    const overdue = await transitionOverdueInvoices();
+    const overdue = await transitionOverdueInvoices(syncStaleInterInvoices);
     if (dueSoon || overdue) console.log(`Lembretes de boleto: ${dueSoon} vencendo em 3 dias, ${overdue} recém vencido(s).`);
     // Fatura da plataforma do mês pra cada condomínio com plano (idempotente).
     const generated = await generatePlatformInvoices();

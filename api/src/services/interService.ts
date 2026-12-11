@@ -138,7 +138,7 @@ const interRequest = <T>(
   integration: InterIntegrationConfig,
   path: string,
   options: {
-    method: 'GET' | 'POST';
+    method: 'GET' | 'POST' | 'PUT';
     headers?: Record<string, string>;
     body?: string;
   },
@@ -338,6 +338,34 @@ export const getInterBoleto = async (codigoSolicitacao: string, integration: Int
     pix?: { pixCopiaECola?: string };
   }>(integration, `/cobranca/v3/cobrancas/${codigoSolicitacao}`, {
     method: 'GET', headers: { Authorization: `Bearer ${accessToken}` },
+  });
+};
+
+// Webhook da API Cobrança v3: um endereço por conta/aplicação do Inter, para
+// onde o banco manda cada mudança de situação (pago, atrasado, cancelado...).
+// Sem ele, o "pago" só chega aqui quando alguém consulta o banco — e um
+// morador que pagou pode receber aviso de vencido (caso de 11/12/2026).
+// O sistema nunca cadastrava esse endereço: era um passo manual esquecido.
+const INTER_WEBHOOK_PATH = '/cobranca/v3/cobrancas/webhook';
+
+export const getInterWebhook = async (integration: InterIntegrationConfig): Promise<{ webhookUrl: string; criacao?: string; atualizacao?: string } | null> => {
+  const accessToken = await getInterAccessToken(integration);
+  if (!accessToken) throw new Error('Integração Banco Inter desabilitada ou incompleta.');
+  try {
+    return await interRequest(integration, INTER_WEBHOOK_PATH, { method: 'GET', headers: { Authorization: `Bearer ${accessToken}` } });
+  } catch (error: any) {
+    if (error?.statusCode === 404) return null; // nenhum webhook cadastrado
+    throw error;
+  }
+};
+
+export const registerInterWebhook = async (integration: InterIntegrationConfig, webhookUrl: string) => {
+  const accessToken = await getInterAccessToken(integration);
+  if (!accessToken) throw new Error('Integração Banco Inter desabilitada ou incompleta.');
+  await interRequest(integration, INTER_WEBHOOK_PATH, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ webhookUrl }),
   });
 };
 

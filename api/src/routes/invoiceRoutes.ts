@@ -346,7 +346,9 @@ router.get('/', asyncHandler(async (req, res) => {
   // Só leitura: nunca habilita ações de quem não é o titular do boleto.
   const representedUnitIds = isResident ? await getViewableUnitIds(req.user!.id) : [];
 
-  await transitionOverdueInvoices();
+  // Só os boletos do condomínio de quem abriu a tela: a conferência no banco
+  // de todos os condomínios de uma vez atrasaria a abertura da lista.
+  await transitionOverdueInvoices(syncStaleInterInvoices, scopedCondominiumId ? String(scopedCondominiumId) : null);
 
   const invoicesQuery = `select invoices.id, invoices.condominium_id, invoices.user_id,
             invoices.amount_cents, invoices.due_date, invoices.status, invoices.provider,

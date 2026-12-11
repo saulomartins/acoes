@@ -3,7 +3,8 @@ import { Router } from 'express';
 import { authenticate, authorize } from '../middleware/auth';
 import { asyncHandler } from '../middleware/asyncHandler';
 import { query, withTransaction } from '../db';
-import { getInterAccessToken, type InterIntegrationConfig } from '../services/interService';
+import { config } from '../config';
+import { getInterAccessToken, getInterWebhook, registerInterWebhook, type InterIntegrationConfig } from '../services/interService';
 
 const router = Router();
 router.use(authenticate, authorize('admin_geral'));
@@ -116,6 +117,54 @@ router.post('/:id/test', asyncHandler(async (req, res) => {
   const token = await getInterAccessToken(integration);
   if (!token) return res.status(400).json({ message: 'Configuração desabilitada ou incompleta.' });
   return res.json({ ok: true });
+}));
+
+// Aviso automático de pagamento (webhook do Inter). O endereço leva o
+// INTER_WEBHOOK_SECRET no caminho; ele nunca volta para a tela (mascarado).
+const loadInterIntegration = async (id: string): Promise<InterIntegrationConfig | null> => {
+  const row = (await query<any>(`select * from bank_configurations where id=$1 and provider='inter'`, [id])).rows[0];
+  return row ? {
+    id: row.id, clientId: row.client_id, clientSecret: row.client_secret, certPath: row.cert_path,
+    keyPath: row.key_path, certPassphrase: row.cert_passphrase, baseUrl: row.base_url,
+    tokenPath: row.token_path, scopes: row.scopes, enabled: row.enabled,
+  } : null;
+};
+const expectedWebhook = (): { url: string } | { problem: string } => {
+  const secret = process.env.INTER_WEBHOOK_SECRET || '';
+  const base = config.apiPublicUrl.replace(/\/$/, '');
+  if (secret.length < 16) return { problem: 'INTER_WEBHOOK_SECRET não está definida no servidor (ou tem menos de 16 caracteres). Defina a variável no Railway e tente de novo.' };
+  if (!/^https:\/\//.test(base) || /localhost|127\.0\.0\.1/.test(base)) return { problem: `API_PUBLIC_URL precisa ser o endereço público HTTPS da API (hoje: ${base}). O Inter só aceita webhook em HTTPS.` };
+  return { url: `${base}/webhooks/inter/${secret}` };
+};
+const maskWebhookUrl = (url: string) => url.replace(/\/webhooks\/inter\/[^/?#]+/, '/webhooks/inter/••••••');
+
+router.get('/:id/webhook', asyncHandler(async (req, res) => {
+  const integration = await loadInterIntegration(String(req.params.id));
+  if (!integration) return res.status(404).json({ message: 'Configuração do Banco Inter não encontrada.' });
+  const expected = expectedWebhook();
+  if ('problem' in expected) return res.json({ registered: false, registeredUrl: null, updatedAt: null, matches: false, problem: expected.problem });
+  const current = await getInterWebhook(integration);
+  return res.json({
+    registered: Boolean(current?.webhookUrl),
+    registeredUrl: current?.webhookUrl ? maskWebhookUrl(current.webhookUrl) : null,
+    updatedAt: current?.atualizacao || current?.criacao || null,
+    matches: current?.webhookUrl === expected.url,
+    problem: null,
+  });
+}));
+
+router.put('/:id/webhook', asyncHandler(async (req, res) => {
+  const integration = await loadInterIntegration(String(req.params.id));
+  if (!integration) return res.status(404).json({ message: 'Configuração do Banco Inter não encontrada.' });
+  const expected = expectedWebhook();
+  if ('problem' in expected) return res.status(400).json({ message: expected.problem });
+  await registerInterWebhook(integration, expected.url);
+  const current = await getInterWebhook(integration);
+  if (current?.webhookUrl !== expected.url) {
+    return res.status(502).json({ message: 'O Inter aceitou o pedido, mas o endereço cadastrado lá não confere. Tente de novo em alguns minutos.' });
+  }
+  console.log(`Webhook do Inter cadastrado na configuração ${integration.id} por ${req.user?.id}: ${maskWebhookUrl(expected.url)}`);
+  return res.json({ ok: true, registeredUrl: maskWebhookUrl(expected.url) });
 }));
 
 router.put('/condominiums/:condominiumId/link', asyncHandler(async (req, res) => {
