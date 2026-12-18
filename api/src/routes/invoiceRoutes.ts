@@ -7,7 +7,7 @@ import { authenticate, authorize } from '../middleware/auth';
 import { requireFeature } from '../middleware/requireFeature';
 import { asyncHandler } from '../middleware/asyncHandler';
 import { query, withTransaction } from '../db';
-import { createInterBoleto, getInterBoleto, getInterBoletoPdf, listInterBoletosByPayer, mapInterStatus, type InterIntegrationConfig, type InterListedBoleto } from '../services/interService';
+import { createInterBoleto, getInterBoleto, getInterBoletoPdf, listInterBoletosByPayer, mapInterStatus, summarizeInterEvent, type InterIntegrationConfig, type InterListedBoleto } from '../services/interService';
 import { sendPushNotification } from '../services/notificationService';
 import { notifyNewInvoice, transitionOverdueInvoices } from '../services/invoiceReminderService';
 import { logAudit } from '../services/auditService';
@@ -95,7 +95,7 @@ export const syncInterInvoice = async (invoice: { id:string; condominium_id:stri
   // consulta (inclusive cada abertura da lista) gravava a resposta inteira do
   // Inter, e invoice_events crescia ~800 linhas/dia com um único condomínio.
   const changed=!before.rows[0]||before.rows[0].status!==status||(before.rows[0].provider_situation||null)!==(inter.cobranca.situacao||null);
-  if(changed)await query(`insert into invoice_events(id,invoice_id,event_type,provider_status,details) values($1,$2,'provider_sync',$3,$4)`,[randomUUID(),invoice.id,inter.cobranca.situacao,JSON.stringify(inter)]);
+  if(changed)await query(`insert into invoice_events(id,invoice_id,event_type,provider_status,details) values($1,$2,'provider_sync',$3,$4)`,[randomUUID(),invoice.id,inter.cobranca.situacao,JSON.stringify(summarizeInterEvent(inter))]);
   if(status==='paid'&&before.rows[0]?.status!=='paid')await notifyReservationFeesPaid([invoice.id]);
   return {invoice:updated.rows[0],inter};
 };
@@ -231,7 +231,7 @@ const importCharges = async (
       if (savedId) {
         await query(
           `insert into invoice_events(id,invoice_id,event_type,provider_status,details) values($1,$2,'provider_import',$3,$4)`,
-          [randomUUID(), savedId, charge.situacao || null, JSON.stringify(item)],
+          [randomUUID(), savedId, charge.situacao || null, JSON.stringify(summarizeInterEvent(item))],
         );
       }
       if (result.rows[0]?.inserted) imported += 1;

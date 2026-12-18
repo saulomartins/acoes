@@ -1625,3 +1625,81 @@ Commit `cb64b29`.
   fluxo + bloqueio 5×401/429. Envio real de e-mail com link não testado.
 - Android: sem versão nova; a regra vale pela API, só os textos das telas de
   senha mudam na próxima versão.
+
+## Publicação de 18/12/2026 — taxa de reserva, horário por intervalo e Portaria
+
+- Commit `db74c24` (fast-forward `d19d157..db74c24` no master). Migração
+  avulsa `api/src/db/migration_2026-12-18_taxa_reserva_portaria.sql` rodada
+  pelo usuário no painel do Railway (Database > Query) ANTES do push. O painel
+  pede "Tem certeza? ação destrutiva" por causa dos `drop constraint`: são só
+  as regras recriadas com a lista ampliada, nenhum dado é apagado.
+- API: deploy Railway `78cc1743` SUCCESS, log de inicialização sem erros.
+- Web: Cloudflare `e46e1081.lar-em-dia.pages.dev`; gestaolaremdia.com com o
+  bundle novo, API de produção, sem `localhost`.
+- Android 1.8.1: pendente (EAS, rodado pelo usuário).
+- Lição: o schema.sql recria `invoices_invoice_type_check` em 3 pontos; todos
+  precisam da lista completa, senão a migração quebra assim que existe um
+  boleto do tipo novo.
+
+## Backup do banco (GitHub Actions -> Cloudflare R2)
+
+O plano do Railway não faz backup. `.github/workflows/db-backup.yml` roda
+todo dia às 03:00 (Brasília): `pg_dump` (cliente 18) -> confere as tabelas ->
+criptografa com GPG (AES256) -> envia a `s3://<bucket>/daily/` no R2 ->
+apaga os de mais de 30 dias. Rodar na mão: GitHub > Actions > "Backup diário
+do banco" > Run workflow.
+
+Segredos no GitHub (Settings > Secrets and variables > Actions):
+`DATABASE_PUBLIC_URL`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`,
+`R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `BACKUP_PASSPHRASE`. A senha
+`BACKUP_PASSPHRASE` também precisa estar guardada FORA do GitHub (gerenciador
+de senhas): sem ela nenhum backup pode ser aberto.
+
+Restaurar (primeiro num banco de teste, nunca direto em produção):
+
+```bash
+# 1. Baixar o arquivo .gpg no painel do R2 (bucket > daily/)
+gpg --decrypt --output backup.dump laremdia-AAAA-MM-DD_HHMMZ.dump.gpg
+# 2. Conferir o conteúdo
+pg_restore --list backup.dump | head
+# 3. Restaurar num banco vazio (cliente pg_restore 18)
+pg_restore --no-owner --no-privileges --dbname "postgres://usuario:senha@host:porta/banco_vazio" backup.dump
+```
+
+Para voltar produção a um backup: restaurar num banco novo, conferir e só
+então apontar a API (DATABASE_URL no Railway) para ele, ou restaurar por cima
+com `--clean --if-exists` sabendo que tudo após o backup será perdido.
+
+## Espaço do banco (Railway, plano sem upgrade)
+
+Em 18/12/2026: painel 189 MB de 476,8 MB, mas os dados reais eram 40 MB. O
+resto é espaço fixo do Postgres: WAL (64 MB), bancos internos (`postgres`,
+`template0`, `template1`, ~23 MB) e arquivos internos. Não havia replication
+slot parado. Consultas de diagnóstico (só leitura), no Database > Query (com
+o tradutor do navegador DESLIGADO, senão os nomes das tabelas aparecem
+traduzidos):
+
+```sql
+-- maiores tabelas
+select c.relname, pg_size_pretty(pg_total_relation_size(c.oid)), c.reltuples::bigint, s.n_dead_tup
+from pg_class c join pg_namespace n on n.oid = c.relnamespace
+left join pg_stat_user_tables s on s.relid = c.oid
+where n.nspname = 'public' and c.relkind = 'r'
+order by pg_total_relation_size(c.oid) desc limit 15;
+-- bancos, WAL e slots
+select datname, pg_size_pretty(pg_database_size(datname)) from pg_database;
+select pg_size_pretty(sum(size)) from pg_ls_waldir();
+select slot_name, active from pg_replication_slots;
+```
+
+Medidas:
+- `invoice_events` (era 24 MB, maior tabela): eventos novos guardam só o
+  resumo (`summarizeInterEvent`); a rotina diária resume os com mais de 30
+  dias. Para o arquivo da tabela encolher de fato, rodar uma vez depois do
+  deploy: `vacuum full invoice_events;` (segundos, trava só essa tabela).
+- WAL: banco pequeno não precisa de `max_wal_size = 1GB` /
+  `min_wal_size = 80MB`. Ajuste (rodar UM comando por vez, fora de transação):
+  `alter system set min_wal_size = '32MB';`,
+  `alter system set max_wal_size = '256MB';`, `select pg_reload_conf();`,
+  `checkpoint;`. Desfazer: `alter system reset min_wal_size;`,
+  `alter system reset max_wal_size;`, `select pg_reload_conf();`.

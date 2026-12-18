@@ -1,0 +1,86 @@
+# Backup diário do banco de produção (Railway Postgres) -> Cloudflare R2.
+#
+# O plano atual do Railway não faz backup. Este workflow roda todo dia às
+# 03:00 (Brasília), gera um pg_dump, CRIPTOGRAFA (o repositório é público e o
+# banco tem CPF, e-mail e endereço dos moradores) e envia ao R2. Mantém 30 dias.
+#
+# Segredos necessários (GitHub > Settings > Secrets and variables > Actions):
+#   DATABASE_PUBLIC_URL   Railway > Postgres > Variables > DATABASE_PUBLIC_URL
+#   R2_ACCOUNT_ID         Cloudflare > R2 > "Account ID"
+#   R2_ACCESS_KEY_ID      token de API do R2 (Object Read & Write, só neste bucket)
+#   R2_SECRET_ACCESS_KEY  idem
+#   R2_BUCKET             nome do bucket (ex.: laremdia-backups)
+#   BACKUP_PASSPHRASE     senha longa para criptografar; guarde fora do GitHub,
+#                         sem ela o backup não pode ser restaurado.
+#
+# Restaurar: ver "Backup do banco" em OPERACAO_PRODUCAO_PARA_IA.md.
+name: Backup diário do banco
+
+on:
+  schedule:
+    - cron: '0 6 * * *' # 06:00 UTC = 03:00 em Brasília
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Instalar o cliente do PostgreSQL 18 (mesma versão do servidor)
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-18
+
+      - name: Gerar, conferir, criptografar e enviar ao R2
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_PUBLIC_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          # A AWS CLI nova manda checksums que o R2 não aceita sem isto.
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+        run: |
+          set -euo pipefail
+          for name in DATABASE_URL BACKUP_PASSPHRASE R2_BUCKET AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
+            if [ -z "${!name}" ]; then echo "::error::Segredo ausente: $name"; exit 1; fi
+          done
+          PGBIN=/usr/lib/postgresql/18/bin
+          FILE="laremdia-$(date -u +%Y-%m-%d_%H%M)Z.dump"
+
+          "$PGBIN/pg_dump" "$DATABASE_URL" --format=custom --compress=9 --no-owner --no-privileges --file "$FILE"
+          # Confere que o arquivo é um dump válido e tem as tabelas principais.
+          "$PGBIN/pg_restore" --list "$FILE" > toc.txt
+          for table in users invoices condominiums units; do
+            grep -qE "TABLE DATA public $table( |$)" toc.txt || { echo "::error::Dump sem a tabela $table"; exit 1; }
+          done
+
+          gpg --batch --yes --pinentry-mode loopback --passphrase "$BACKUP_PASSPHRASE" \
+              --symmetric --cipher-algo AES256 --output "$FILE.gpg" "$FILE"
+          rm -f "$FILE"
+
+          aws s3 cp "$FILE.gpg" "s3://$R2_BUCKET/daily/$FILE.gpg" --endpoint-url "$R2_ENDPOINT" --only-show-errors
+          echo "Backup enviado: daily/$FILE.gpg ($(du -h "$FILE.gpg" | cut -f1))"
+
+          # Retenção: apaga os backups com mais de 30 dias (o nome traz a data).
+          CUTOFF=$(date -u -d '30 days ago' +%Y-%m-%d)
+          aws s3 ls "s3://$R2_BUCKET/daily/" --endpoint-url "$R2_ENDPOINT" | awk '{print $4}' | while read -r key; do
+            day=$(echo "$key" | sed -nE 's/^laremdia-([0-9]{4}-[0-9]{2}-[0-9]{2})_.*/\1/p')
+            if [ -n "$day" ] && [[ "$day" < "$CUTOFF" ]]; then
+              aws s3 rm "s3://$R2_BUCKET/daily/$key" --endpoint-url "$R2_ENDPOINT" --only-show-errors
+              echo "Removido (mais de 30 dias): $key"
+            fi
+          done

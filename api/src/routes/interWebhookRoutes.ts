@@ -2,7 +2,7 @@ import { randomUUID, timingSafeEqual } from 'crypto';
 import { Router } from 'express';
 import { asyncHandler } from '../middleware/asyncHandler';
 import { query } from '../db';
-import { mapInterStatus } from '../services/interService';
+import { mapInterStatus, summarizeInterEvent } from '../services/interService';
 import { notifyReservationFeesPaid } from '../services/reservationFeeService';
 
 const router = Router();
@@ -30,7 +30,7 @@ router.post('/:secret', asyncHandler(async (req,res)=>{
     if(result.rows[0]){
       updated++;
       if(status==='paid')paidIds.push(result.rows[0].id);
-      await query(`insert into invoice_events(id,invoice_id,event_type,provider_status,details) values($1,$2,'inter_webhook',$3,$4)`,[randomUUID(),result.rows[0].id,callback.situacao||null,JSON.stringify(callback)]);
+      await query(`insert into invoice_events(id,invoice_id,event_type,provider_status,details) values($1,$2,'inter_webhook',$3,$4)`,[randomUUID(),result.rows[0].id,callback.situacao||null,JSON.stringify(summarizeInterEvent(callback))]);
     }
   }
   // Taxa de reserva paga: confirma a reserva e avisa (idempotente, nunca lança).

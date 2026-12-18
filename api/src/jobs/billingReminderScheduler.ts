@@ -47,6 +47,25 @@ const runDailyChecks = async () => {
     // vence em 14 dias sem uso) — e sempre há uma sucessora, então o usuário
     // nunca fica sem linha ("Logou no sistema" continua certo).
     await query(`delete from refresh_tokens where replaced_by is not null and revoked_at < now() - interval '30 days'`);
+    // invoice_events era mais da metade do banco: cada evento guardava a
+    // resposta inteira do Inter. Depois de 30 dias fica só o resumo (situação,
+    // datas, valores e os identificadores que provam a baixa na conciliação).
+    // Eventos novos já nascem resumidos (summarizeInterEvent).
+    const compacted = await query(
+      `update invoice_events set details = jsonb_strip_nulls(jsonb_build_object(
+         'situacao', coalesce(details #>> '{cobranca,situacao}', details ->> 'situacao'),
+         'dataSituacao', coalesce(details #>> '{cobranca,dataSituacao}', details ->> 'dataHoraSituacao', details ->> 'dataSituacao'),
+         'dataVencimento', coalesce(details #>> '{cobranca,dataVencimento}', details ->> 'dataVencimento'),
+         'valorNominal', coalesce(details #> '{cobranca,valorNominal}', details -> 'valorNominal'),
+         'valorTotalRecebido', coalesce(details #> '{cobranca,valorTotalRecebido}', details -> 'valorTotalRecebido'),
+         'origemRecebimento', coalesce(details #>> '{cobranca,origemRecebimento}', details ->> 'origemRecebimento'),
+         'codigoSolicitacao', coalesce(details #>> '{cobranca,codigoSolicitacao}', details ->> 'codigoSolicitacao'),
+         'seuNumero', coalesce(details #>> '{cobranca,seuNumero}', details ->> 'seuNumero'),
+         'nossoNumero', coalesce(details #>> '{boleto,nossoNumero}', details #>> '{cobranca,nossoNumero}', details ->> 'nossoNumero'),
+         'resumido', true))
+       where created_at < now() - interval '30 days' and details is not null and not (details ? 'resumido')`,
+    );
+    if (compacted.rowCount) console.log(`invoice_events: ${compacted.rowCount} evento(s) antigo(s) resumido(s).`);
   } catch (error) {
     console.error('Falha na limpeza do request_log', error);
   }

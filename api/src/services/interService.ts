@@ -341,6 +341,28 @@ export const getInterBoleto = async (codigoSolicitacao: string, integration: Int
   });
 };
 
+// Resumo do que o Inter devolveu (consulta ou webhook), para invoice_events.
+// Antes ia a resposta inteira (~1,2 kB por evento, com dados do pagador e o
+// Pix copia-e-cola): a tabela sozinha era mais da metade do banco. Fica só o
+// que serve para entender a linha do tempo do boleto.
+export const summarizeInterEvent = (payload: any) => {
+  const cobranca = payload?.cobranca ?? payload ?? {};
+  const summary: Record<string, unknown> = {
+    situacao: cobranca.situacao ?? payload?.situacao ?? null,
+    dataSituacao: cobranca.dataSituacao ?? payload?.dataHoraSituacao ?? payload?.dataSituacao ?? null,
+    dataVencimento: cobranca.dataVencimento ?? payload?.dataVencimento ?? null,
+    valorNominal: cobranca.valorNominal ?? payload?.valorNominal ?? null,
+    valorTotalRecebido: cobranca.valorTotalRecebido ?? payload?.valorTotalRecebido ?? null,
+    origemRecebimento: cobranca.origemRecebimento ?? payload?.origemRecebimento ?? null,
+    // Identificadores: provam de onde veio a baixa na conciliação com o extrato.
+    codigoSolicitacao: cobranca.codigoSolicitacao ?? payload?.codigoSolicitacao ?? null,
+    seuNumero: cobranca.seuNumero ?? payload?.seuNumero ?? null,
+    nossoNumero: payload?.boleto?.nossoNumero ?? cobranca.nossoNumero ?? payload?.nossoNumero ?? null,
+  };
+  // 'resumido' marca o evento para a limpeza diária não reprocessá-lo.
+  return { ...Object.fromEntries(Object.entries(summary).filter(([, value]) => value !== null && value !== undefined && value !== '')), resumido: true };
+};
+
 // Cancela (baixa) uma cobrança no Inter — API Cobrança v3, POST
 // /cobrancas/{codigoSolicitacao}/cancelar, resposta 202 sem corpo. Usado pela
 // taxa de reserva de espaço: reserva cancelada não pode deixar um boleto
