@@ -9,7 +9,7 @@ import type { FeatureKey } from '../context/AuthContext';
 export type TourStep = { route: string; title: string; description: string; roles: string[]; feature?: FeatureKey; webOnly?: boolean };
 
 export const TOUR_STEPS: TourStep[] = [
-  { route: 'Home', title: 'Início', description: 'Resumo das informações mais importantes e atalhos para as rotinas do condomínio.', roles: ['admin_geral', 'sindico', 'subsindico', 'proprietario', 'inquilino'] },
+  { route: 'Home', title: 'Início', description: 'Resumo das informações mais importantes e atalhos para as rotinas do condomínio.', roles: ['admin_geral', 'sindico', 'subsindico', 'proprietario', 'inquilino', 'porteiro'] },
   { route: 'Dashboard', title: 'Painel administrativo', description: 'Indicadores financeiros e operacionais para acompanhar a situação do condomínio.', roles: ['sindico', 'subsindico'] },
   { route: 'UserStats', title: 'Painel de usuários', description: 'Cadastro, acesso e ocupação de cada condomínio — toque em um número para ver quem são.', roles: ['admin_geral', 'sindico', 'subsindico'], feature: 'painel_usuarios' },
   { route: 'PlatformInvoices', title: 'Minhas faturas', description: 'Faturas da assinatura do Lar em Dia do condomínio, com o recibo em PDF de cada pagamento.', roles: ['sindico', 'subsindico'] },
@@ -44,6 +44,8 @@ export const TOUR_STEPS: TourStep[] = [
   { route: 'InfractionNoticeIssue', title: 'Emitir notificação', description: 'Abertura de notificação de infração a partir de uma ocorrência.', roles: ['sindico', 'subsindico'], feature: 'regimento_ocorrencias' },
   { route: 'InfractionNotices', title: 'Notificações de infração', description: 'Acompanhamento de notificações, ciência, defesa e situação de cada processo.', roles: ['sindico', 'subsindico', 'proprietario', 'inquilino'], feature: 'regimento_ocorrencias' },
   { route: 'Polls', title: 'Enquetes', description: 'Consultas criadas pela gestão para participação dos moradores ativos.', roles: ['sindico', 'subsindico', 'proprietario', 'inquilino'], feature: 'enquetes' },
+  // Só web (nenhum papel de morador): reservas do dia/semana e encomendas.
+  { route: 'Portaria', title: 'Portaria', description: 'Reservas aprovadas de hoje e da semana (somente consulta), registro de encomendas com aviso ao morador e cadastro dos porteiros.', roles: ['porteiro', 'sindico', 'subsindico'], feature: 'portaria' },
   { route: 'SpaceReservations', title: 'Reserva de espaços', description: 'Calendário de disponibilidade e solicitações de reserva das áreas comuns.', roles: ['sindico', 'subsindico', 'proprietario', 'inquilino'], feature: 'reserva_espacos' },
 ];
 

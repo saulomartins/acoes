@@ -14,6 +14,7 @@ import { listProfiles } from '../services/authService';
 import { endOwnershipAsResident, isFinancialResponsibleSql, isRepresentativeSql, promoteRepresentativeIfMissing, setOwnerAsMonitoring } from '../services/unitOwnershipService';
 
 const router = Router();
+// 'porteiro' não entra: é cadastrado e gerido na tela da Portaria (portariaRoutes).
 const validRoles: UserRole[] = ['admin_geral', 'sindico', 'subsindico', 'proprietario', 'inquilino'];
 const managerCreatedRoles: UserRole[] = ['subsindico', 'proprietario', 'inquilino'];
 

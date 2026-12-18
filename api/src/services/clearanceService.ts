@@ -33,7 +33,7 @@ export const checkClearance = async (condominiumId: string, userId: string): Pro
     [userId, condominiumId],
   );
   for (const invoice of invoices.rows) {
-    const kind = invoice.invoice_type === 'legacy' ? 'Débito antigo' : 'Boleto';
+    const kind = invoice.invoice_type === 'legacy' ? 'Débito antigo' : invoice.invoice_type === 'reservation' ? 'Taxa de reserva' : 'Boleto';
     blockers.push({
       source: 'invoice',
       label: `${kind} ${invoice.is_overdue ? 'vencido' : 'em aberto (a vencer)'}`,

@@ -176,6 +176,9 @@ export default function Home({ navigation }: any) {
   const admin = user?.role === 'admin_geral';
   const manager = user?.role === 'sindico' || user?.role === 'subsindico';
   const resident = user?.role === 'proprietario' || user?.role === 'inquilino';
+  // Porteiro só usa a Portaria: o Início dele é a própria tela da Portaria.
+  const porteiro = user?.role === 'porteiro';
+  useEffect(() => { if (porteiro) navigation.replace('Portaria'); }, [porteiro, navigation]);
   const initials = (user?.username || 'U').slice(0, 2).toUpperCase();
   const firstName = (user?.fullName || '').trim().split(/\s+/)[0] || user?.username || '';
   const todayLabel = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });

@@ -12,7 +12,7 @@ import FeatureTour, { type TourStep } from '../ui/FeatureTour';
 import { useSectionTour } from '../ui/useSectionTour';
 import TourButton from '../ui/TourButton';
 
-type UserRole = 'admin_geral' | 'sindico' | 'subsindico' | 'proprietario' | 'inquilino';
+type UserRole = 'admin_geral' | 'sindico' | 'subsindico' | 'proprietario' | 'inquilino' | 'porteiro';
 
 type UserItem = {
   id: string;
@@ -85,6 +85,8 @@ const roles: Array<{ value: UserRole; label: string }> = [
   { value: 'subsindico', label: 'Subsindico' },
   { value: 'proprietario', label: 'Proprietario' },
   { value: 'inquilino', label: 'Inquilino' },
+  // Só para exibir na lista: porteiro é cadastrado na tela da Portaria.
+  { value: 'porteiro', label: 'Porteiro' },
 ];
 
 const roleLabel = (role: UserRole) => roles.find((item) => item.value === role)?.label || role;

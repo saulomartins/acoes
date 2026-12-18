@@ -24,7 +24,9 @@ type Invoice = {
   consumption_items?: Array<{ utility_type: string; amount_cents: number }>;
 };
 type Poll = { id: string; title: string; status: string; closes_at: string | null; selected_option_id: string | null };
-type Reservation = { id: string; requested_by: string; starts_at: string; status: string; space_name: string };
+type Reservation = { id: string; requested_by: string; starts_at: string; status: string; space_name: string; fee_required?: boolean; fee_status?: string; fee_due_date?: string | null };
+// Reserva aprovada com taxa obrigatória ainda não paga: só confirma com o pagamento.
+const awaitingPayment = (r: Reservation) => r.status === 'approved' && Boolean(r.fee_required) && (r.fee_status === 'pending' || r.fee_status === 'overdue');
 type Notice = { id: string; title: string; read_at: string | null; created_at: string };
 type Agreement = { id: string; status: string; installment_count: number; negotiated_total_cents: number; valid_until: string | null };
 type Infraction = { id: string; status: string; article_snapshot?: { articleNumber?: string } | null };
@@ -100,7 +102,7 @@ export function ResidentHome({ navigation, registerSection, isActive }: { naviga
       .filter(item => item.requested_by === user?.id && ['pending', 'approved'].includes(item.status) && new Date(item.starts_at).getTime() >= Date.now() - 86400000)
       .sort((a, b) => a.starts_at.localeCompare(b.starts_at));
     for (const reservation of upcoming) {
-      list.push({ key: `reservation-${reservation.id}`, tone: reservation.status === 'pending' ? 'amber' : 'green', symbol: '▦', title: `${reservation.space_name} · ${formatBrazilianDate(reservation.starts_at)}`, subtitle: reservation.status === 'pending' ? 'Reserva aguardando aprovação do síndico' : 'Reserva aprovada', route: 'SpaceReservations' });
+      list.push({ key: `reservation-${reservation.id}`, tone: reservation.status === 'pending' || awaitingPayment(reservation) ? 'amber' : 'green', symbol: '▦', title: `${reservation.space_name} · ${formatBrazilianDate(reservation.starts_at)}`, subtitle: reservation.status === 'pending' ? 'Reserva aguardando aprovação do síndico' : awaitingPayment(reservation) ? `Pague a taxa até ${formatBrazilianDate(reservation.fee_due_date || '')} para confirmar` : 'Reserva confirmada', route: awaitingPayment(reservation) ? 'Invoices' : 'SpaceReservations' });
     }
     const unread = notices.filter(item => !item.read_at);
     if (unread.length) {
@@ -150,7 +152,7 @@ export function ResidentHome({ navigation, registerSection, isActive }: { naviga
             <Text style={[styles.heroChip, chipStyle]}>{chip}</Text>
           </View>
           <Text style={styles.heroAmount}>{money(nextInvoice.amount_cents)}</Text>
-          <Text style={styles.heroMeta}>Vencimento {formatBrazilianDate(nextInvoice.due_date)}{nextInvoice.invoice_type === 'agreement' ? ' · parcela de acordo' : extras.length ? ` · taxa condominial + ${extras.join(', ')}` : ' · taxa condominial'}</Text>
+          <Text style={styles.heroMeta}>Vencimento {formatBrazilianDate(nextInvoice.due_date)}{nextInvoice.invoice_type === 'agreement' ? ' · parcela de acordo' : nextInvoice.invoice_type === 'reservation' ? ' · taxa de reserva de espaço' : extras.length ? ` · taxa condominial + ${extras.join(', ')}` : ' · taxa condominial'}</Text>
           {waitingBank ? <Text style={styles.heroHint}>O banco ainda não confirmou este boleto. O Pix e o PDF aparecem assim que a confirmação chegar.</Text> : (
             <View style={styles.heroActions}>
               <Pressable accessibilityRole="button" onPress={() => copyPix(nextInvoice)} style={({ pressed }) => [styles.heroPrimary, pressed && styles.pressed]}><Text style={styles.heroPrimaryText}>Copiar código Pix</Text></Pressable>

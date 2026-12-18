@@ -22,6 +22,7 @@ import AuditLog from '../screens/AuditLog';
 import Support from '../screens/Support';
 import RegulationArticles from '../screens/RegulationArticles';
 import InfractionNoticeIssue from '../screens/InfractionNoticeIssue';
+import Portaria from '../screens/Portaria';
 
 // Telas de gestão (admin_geral e síndico/subsíndico) — só existem no build
 // web. Este módulo é resolvido pelo Metro no lugar de ManagementStack.native.tsx
@@ -51,6 +52,7 @@ const GoogleDriveIntegrationGuideScreen = withRoleGuard(withResponsiveShell(Goog
 const SupportScreen = withRoleGuard(withResponsiveShell(Support, 'Support'), 'Support');
 const RegulationArticlesScreen = withRoleGuard(withResponsiveShell(RegulationArticles, 'RegulationArticles'), 'RegulationArticles');
 const InfractionNoticeIssueScreen = withRoleGuard(withResponsiveShell(InfractionNoticeIssue, 'InfractionNoticeIssue'), 'InfractionNoticeIssue');
+const PortariaScreen = withRoleGuard(withResponsiveShell(Portaria, 'Portaria'), 'Portaria');
 
 export function ManagementStackScreens() {
   return (
@@ -79,6 +81,7 @@ export function ManagementStackScreens() {
       <Stack.Screen name="Support" component={SupportScreen} options={{ headerShown: false }} />
       <Stack.Screen name="RegulationArticles" component={RegulationArticlesScreen} options={{ headerShown: false }} />
       <Stack.Screen name="InfractionNoticeIssue" component={InfractionNoticeIssueScreen} options={{ headerShown: false }} />
+      <Stack.Screen name="Portaria" component={PortariaScreen} options={{ headerShown: false }} />
     </>
   );
 }

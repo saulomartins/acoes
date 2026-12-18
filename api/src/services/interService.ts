@@ -341,6 +341,21 @@ export const getInterBoleto = async (codigoSolicitacao: string, integration: Int
   });
 };
 
+// Cancela (baixa) uma cobrança no Inter — API Cobrança v3, POST
+// /cobrancas/{codigoSolicitacao}/cancelar, resposta 202 sem corpo. Usado pela
+// taxa de reserva de espaço: reserva cancelada não pode deixar um boleto
+// pagável para trás. O status local vira 'canceled' por quem chamou (ou pelo
+// webhook/sincronização logo depois).
+export const cancelInterBoleto = async (codigoSolicitacao: string, reason: string, integration: InterIntegrationConfig) => {
+  const accessToken = await getInterAccessToken(integration);
+  if (!accessToken) throw new Error('Integração Banco Inter desabilitada ou incompleta.');
+  await interRequest(integration, `/cobranca/v3/cobrancas/${codigoSolicitacao}/cancelar`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ motivoCancelamento: reason.slice(0, 50) }),
+  });
+};
+
 // Webhook da API Cobrança v3: um endereço por conta/aplicação do Inter, para
 // onde o banco manda cada mudança de situação (pago, atrasado, cancelado...).
 // Sem ele, o "pago" só chega aqui quando alguém consulta o banco — e um

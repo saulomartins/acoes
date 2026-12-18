@@ -113,7 +113,7 @@ export const transitionOverdueInvoices = async (syncWithBank: BankSync, condomin
   const rows = await withTransaction(async client => {
     await client.query(NOTICE_LOCK);
     const result = await client.query<{
-      id: string; condominium_id: string; user_id: string; amount_cents: number; due_date: string;
+      id: string; condominium_id: string; user_id: string; amount_cents: number; due_date: string; invoice_type: string;
       email: string | null; full_name: string | null; username: string; condominium_name: string | null;
     }>(
       `update invoices i set status='overdue'::invoice_status
@@ -124,7 +124,7 @@ export const transitionOverdueInvoices = async (syncWithBank: BankSync, condomin
          and (i.external_id is null or i.provider_situation_at > now() - interval '${BANK_CONFIRMATION_WINDOW}')
          and not exists (select 1 from invoice_events e where e.invoice_id = i.id and e.event_type = 'overdue_notice')
          and u.id = i.user_id and c.id = i.condominium_id
-       returning i.id, i.condominium_id, i.user_id, i.amount_cents, i.due_date,
+       returning i.id, i.condominium_id, i.user_id, i.amount_cents, i.due_date, i.invoice_type,
          u.email, u.full_name, u.username, c.name as condominium_name`,
       [candidates.rows.map(row => row.id), maxDue],
     );
@@ -138,6 +138,9 @@ export const transitionOverdueInvoices = async (syncWithBank: BankSync, condomin
   });
 
   for (const invoice of rows) {
+    // Taxa de reserva: vira 'overdue' aqui, mas o aviso (sem juros/multa, com o
+    // que acontece com a reserva) sai do reservationFeeService.
+    if (invoice.invoice_type === 'reservation') continue;
     try {
       await notifyUsers({
         condominiumId: invoice.condominium_id,
@@ -173,6 +176,7 @@ export const notifyDueSoonInvoices = async (): Promise<number> => {
      where i.status in ('pending_provider'::invoice_status,'issued'::invoice_status)
        and i.due_date = current_date + interval '3 days'
        and i.due_soon_notified_at is null and i.deleted_at is null
+       and i.invoice_type <> 'reservation'
        and u.id = i.user_id and c.id = i.condominium_id
      returning i.id, i.condominium_id, i.user_id, i.amount_cents, i.due_date,
        u.email, u.full_name, u.username, c.name as condominium_name`,

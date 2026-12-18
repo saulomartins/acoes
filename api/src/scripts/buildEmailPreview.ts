@@ -90,6 +90,14 @@ const entries: Entry[] = [
     send: () => email.sendInvoiceDueSoonEmail('joao.pereira@gmail.com', 'João Pereira', 'Residencial Templum', 'R$ 620,00', '25/09/2026') },
   { kind: 'overdue', chip: 'Boleto · vencido', trigger: 'Job diário 9h (transitionOverdueInvoices)',
     send: () => email.sendInvoiceOverdueEmail('ana.costa@gmail.com', 'Ana Costa', 'Residencial Templum', 'R$ 580,00', '18/09/2026') },
+  { kind: 'invoice', chip: 'Reserva · aprovada, pagar taxa', trigger: 'Síndico aprova reserva com taxa',
+    send: () => email.sendReservationFeeIssuedEmail({ to: 'joao.pereira@gmail.com', name: 'João Pereira', spaceName: 'Salão de festas', reservationDay: '20/01/2027', amount: 'R$ 150,00', description: 'Taxa de limpeza do salão', dueDate: '10/01/2027', required: true }) },
+  { kind: 'due', chip: 'Reserva · taxa vence em 3 dias', trigger: 'Job diário 9h (runReservationFeeChecks)',
+    send: () => email.sendReservationFeeDueSoonEmail({ to: 'joao.pereira@gmail.com', name: 'João Pereira', condominiumName: 'Residencial Templum', spaceName: 'Salão de festas', reservationDay: '20/01/2027', amount: 'R$ 150,00', dueDate: '10/01/2027' }) },
+  { kind: 'overdue', chip: 'Reserva · taxa pendente', trigger: 'Job diário 9h (runReservationFeeChecks)',
+    send: () => email.sendReservationFeePendingEmail({ to: 'joao.pereira@gmail.com', name: 'João Pereira', condominiumName: 'Residencial Templum', message: 'Sua reserva de Salão de festas em 20/01/2027 ainda não foi paga. Se o pagamento não for confirmado até 17/01/2027, ela será cancelada automaticamente.', amount: 'R$ 150,00', dueDate: '10/01/2027' }) },
+  { kind: 'canceled', chip: 'Reserva · cancelada por falta de pagamento', trigger: 'Job diário 9h (runReservationFeeChecks)',
+    send: () => email.sendReservationCanceledForNonPaymentEmail({ to: 'joao.pereira@gmail.com', name: 'João Pereira', condominiumName: 'Residencial Templum', spaceName: 'Salão de festas', reservationDay: '20/01/2027', amount: 'R$ 150,00' }) },
 ];
 
 // Trecho da caixa de saída: o texto logo depois do "Olá, Fulano."

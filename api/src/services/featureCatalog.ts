@@ -23,7 +23,8 @@ export type FeatureKey =
   | 'regimento_ocorrencias'
   | 'consumo_individualizado'
   | 'painel_usuarios'
-  | 'conselho_fiscal';
+  | 'conselho_fiscal'
+  | 'portaria';
 
 export const FEATURE_CATALOG: Record<FeatureKey, { label: string; dependsOn: FeatureKey[] }> = {
   pessoas: { label: 'Pessoas', dependsOn: [] },
@@ -56,6 +57,8 @@ export const FEATURE_CATALOG: Record<FeatureKey, { label: string; dependsOn: Fea
   relatos_solicitacoes: { label: 'Relatos e solicitações', dependsOn: [] },
   enquetes: { label: 'Enquetes', dependsOn: ['pessoas', 'blocos_unidades'] },
   reserva_espacos: { label: 'Reserva de espaços', dependsOn: ['pessoas', 'blocos_unidades'] },
+  // Perfil porteiro (só web): reservas do dia/semana e encomendas.
+  portaria: { label: 'Portaria', dependsOn: ['pessoas', 'blocos_unidades'] },
   regimento_ocorrencias: { label: 'Regimento e Ocorrências', dependsOn: ['gestao_cobrancas', 'tipologias', 'blocos_unidades'] },
 };
 
@@ -88,6 +91,7 @@ export const NEW_CONDOMINIUM_FEATURE_DEFAULTS: Record<FeatureKey, boolean> = {
   regimento_ocorrencias: false,
   consumo_individualizado: false,
   conselho_fiscal: false,
+  portaria: false,
 };
 
 export const isFeatureKey = (value: unknown): value is FeatureKey =>

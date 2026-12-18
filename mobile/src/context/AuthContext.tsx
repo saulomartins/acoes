@@ -5,7 +5,7 @@ import { API_BASE_URL, apiRequest, onPlatformSuspended, onSessionExpired, onSess
 import { isAppVisible } from '../services/attention';
 import { registerForPushNotifications, unregisterPushNotifications } from '../services/pushNotifications';
 
-type UserRole = 'admin_geral' | 'sindico' | 'subsindico' | 'proprietario' | 'inquilino';
+type UserRole = 'admin_geral' | 'sindico' | 'subsindico' | 'proprietario' | 'inquilino' | 'porteiro';
 
 type AuthUser = {
   id: string;
@@ -45,7 +45,7 @@ export type FeatureKey =
   | 'config_enviar_cobrancas' | 'cobrancas_adicionais'
   | 'painel' | 'painel_usuarios' | 'indicadores_boletos' | 'nada_consta'
   | 'avisos_comunicacao' | 'relatos_solicitacoes' | 'enquetes' | 'reserva_espacos' | 'regimento_ocorrencias'
-  | 'consumo_individualizado' | 'conselho_fiscal';
+  | 'consumo_individualizado' | 'conselho_fiscal' | 'portaria';
 
 type AuthContextType = {
   user: AuthUser | null;

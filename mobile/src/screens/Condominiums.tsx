@@ -48,6 +48,7 @@ const FEATURE_CATALOG: Record<FeatureKey, { label: string; dependsOn: FeatureKey
   relatos_solicitacoes: { label: 'Relatos e solicitações', dependsOn: [] },
   enquetes: { label: 'Enquetes', dependsOn: ['pessoas', 'blocos_unidades'] },
   reserva_espacos: { label: 'Reserva de espaços', dependsOn: ['pessoas', 'blocos_unidades'] },
+  portaria: { label: 'Portaria (porteiro: reservas e encomendas)', dependsOn: ['pessoas', 'blocos_unidades'] },
   gestao_cobrancas: { label: 'Gestão de cobranças', dependsOn: ['tipologias', 'blocos_unidades'] },
   gestao_debitos: { label: 'Gestão de débitos', dependsOn: ['gestao_cobrancas'] },
   config_enviar_cobrancas: { label: 'Config. e enviar cobranças', dependsOn: ['gestao_cobrancas'] },

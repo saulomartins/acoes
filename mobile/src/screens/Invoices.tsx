@@ -21,7 +21,7 @@ type Invoice = {
   provider:string; external_id:string|null; digitable_line:string|null; paid_at?:string|null;
   pix_copy_paste?:string|null;
   paid_amount_cents?:number|null; user_username?:string; user_full_name?:string|null;
-  invoice_type?:'regular'|'agreement'|'legacy'|'infraction'; agreement_id?:string|null;
+  invoice_type?:'regular'|'agreement'|'legacy'|'infraction'|'reservation'; agreement_id?:string|null;
   cancellation_reason?:string|null;
   provider_situation?:string|null;
   debt_excluded_at?:string|null; debt_exclusion_reason?:string|null; debt_excluded_by_name?:string|null;
@@ -231,7 +231,7 @@ export default function Invoices({navigation}:any){
           <View style={r.featuredTop}>
             <View style={s.grow}>
               <Text style={r.featuredMonth}>{featured.reference_month?longMonth(featured):'Boleto'} · vence {formatBrazilianDate(featured.due_date)}</Text>
-              {featured.invoice_type==='agreement'?<Text style={s.agreementTag}>PARCELA DE ACORDO</Text>:null}
+              {featured.invoice_type==='agreement'?<Text style={s.agreementTag}>PARCELA DE ACORDO</Text>:featured.invoice_type==='reservation'?<Text style={s.agreementTag}>TAXA DE RESERVA DE ESPAÇO</Text>:null}
               <Text style={r.featuredAmount}>{money(featured.amount_cents)}</Text>
             </View>
             {chip(featured)}
@@ -260,7 +260,7 @@ export default function Invoices({navigation}:any){
         {history.length?<View style={r.list}>{history.map((item,index)=>{const open=expandedId===item.id;return <View key={item.id} style={[index<history.length-1&&r.divider]}>
           <Pressable accessibilityRole="button" accessibilityState={{expanded:open}} onPress={()=>setExpandedId(open?'':item.id)} style={({pressed})=>[r.row,pressed&&r.pressed]}>
             <View style={s.grow}>
-              <Text style={r.rowTitle}>{item.reference_month?longMonth(item):formatBrazilianDate(item.due_date)}{item.invoice_type==='agreement'?' · parcela de acordo':''}</Text>
+              <Text style={r.rowTitle}>{item.reference_month?longMonth(item):formatBrazilianDate(item.due_date)}{item.invoice_type==='agreement'?' · parcela de acordo':item.invoice_type==='reservation'?' · taxa de reserva':''}</Text>
               <Text style={r.rowMeta}>{item.paid_at?`Pago em ${formatBrazilianDate(item.paid_at)} · ${money(Number(item.paid_amount_cents||item.amount_cents))}`:`${money(item.amount_cents)} · vence ${formatBrazilianDate(item.due_date)}`}</Text>
             </View>
             {chip(item)}
@@ -399,7 +399,7 @@ export default function Invoices({navigation}:any){
 // emitido com valor manual) ainda mostra o tipo, os adicionais e o consumo
 // vinculados; se as partes não fecharem com o total, a diferença vira "Outros
 // valores". Só exibição: nenhum valor é recalculado.
-const baseLabel:Record<string,string>={agreement:'Parcela de acordo',infraction:'Multa por infração',legacy:'Débito anterior'};
+const baseLabel:Record<string,string>={agreement:'Parcela de acordo',infraction:'Multa por infração',legacy:'Débito anterior',reservation:'Taxa de reserva de espaço'};
 function InvoiceComposition({item,variant}:{item:Invoice;variant:'card'|'box'}){
   const box=variant==='box';
   const st={wrap:box?s.breakdownBox:r.composition,title:box?s.breakdownTitle:r.compTitle,row:box?s.breakdownRow:r.compRow,label:box?s.breakdownLabel:r.compLabel,value:box?s.breakdownValue:r.compValue,indent:box?s.breakdownIndent:r.compIndent,totalRow:box?s.breakdownTotalRow:r.compTotalRow,totalLabel:box?s.breakdownTotalLabel:r.compTotalLabel,totalValue:box?s.breakdownTotalValue:r.compTotalValue};
@@ -418,7 +418,7 @@ function InvoiceComposition({item,variant}:{item:Invoice;variant:'card'|'box'}){
     {consumptions.map((consumption,index)=><View key={`consumption-${index}`} style={st.row}><Text style={st.label}>{utilityLabel[consumption.utility_type]||consumption.utility_type} ({consumption.quantity} × {money(consumption.unit_price_cents)})</Text><Text style={st.value}>{money(consumption.amount_cents)}</Text></View>)}
     {other!==0?<View style={st.row}><Text style={st.label}>Outros valores</Text><Text style={st.value}>{money(other)}</Text></View>:null}
     <View style={[st.row,st.totalRow]}><Text style={st.totalLabel}>Valor total</Text><Text style={st.totalValue}>{money(item.amount_cents)}</Text></View>
-    {!detailed&&item.invoice_type!=='agreement'&&item.invoice_type!=='infraction'?<Text style={r.compNote}>O detalhamento das taxas não foi registrado na emissão deste boleto.</Text>:null}
+    {!detailed&&item.invoice_type!=='agreement'&&item.invoice_type!=='infraction'&&item.invoice_type!=='reservation'?<Text style={r.compNote}>O detalhamento das taxas não foi registrado na emissão deste boleto.</Text>:null}
   </View>;
 }
 

@@ -698,7 +698,7 @@ export default function Debts({ navigation }: any) {
                           <Text style={[styles.legacyTag, row.negotiationType === 'judicial' && styles.legacyTagJudicial]}>
                             {row.negotiationType === 'judicial' ? `JUDICIAL · Nº ${row.judicialProcessNumber}` : row.negotiationType === 'private' ? 'NEGOCIADO' : 'DÉBITO ANTIGO'}
                           </Text>
-                        ) : null}
+                        ) : row.invoiceType === 'reservation' ? <Text style={styles.legacyTag}>TAXA DE RESERVA</Text> : null}
                         {row.adjustments?.length ? (
                           <View style={styles.adjustmentsList}>
                             {row.adjustments.map(adjustment => <Text key={adjustment.id} style={styles.adjustmentText}>{adjustmentLabel(adjustment)}</Text>)}

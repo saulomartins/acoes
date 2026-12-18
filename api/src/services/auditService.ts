@@ -19,7 +19,8 @@ export type AuditFeature =
   | 'ocorrencias'
   | 'notificacoes_infracao'
   | 'avisos_comunicacao'
-  | 'suporte_admin';
+  | 'suporte_admin'
+  | 'portaria';
 
 // Por padrão só audita sindico/subsindico (admin_geral e moradores ficam
 // fora do escopo deste log). Exceção: em Regimento/Ocorrências/Notificações
@@ -39,7 +40,9 @@ export const logAudit = async (
   const role = req.user?.role;
   const isManager = role === 'sindico' || role === 'subsindico';
   const isAuditableResident = (role === 'proprietario' || role === 'inquilino') && RESIDENT_AUDITABLE_FEATURES.includes(feature);
-  if (!isManager && !isAuditableResident) return;
+  // Porteiro: toda ação dele na Portaria fica registrada (quem fez o quê).
+  const isPorteiro = role === 'porteiro' && feature === 'portaria';
+  if (!isManager && !isAuditableResident && !isPorteiro) return;
   const condominiumId = req.user?.condominiumId;
   if (!condominiumId) return;
   const meta = requestMeta(req);

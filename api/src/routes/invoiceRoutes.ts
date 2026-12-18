@@ -13,6 +13,7 @@ import { notifyNewInvoice, transitionOverdueInvoices } from '../services/invoice
 import { logAudit } from '../services/auditService';
 import { getResidentInvoiceNotice, getViewableUnitIds } from '../services/unitOwnershipService';
 import { getBillingRules } from '../services/lateFeeService';
+import { notifyReservationFeesPaid } from '../services/reservationFeeService';
 
 const router = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } });
@@ -95,6 +96,7 @@ export const syncInterInvoice = async (invoice: { id:string; condominium_id:stri
   // Inter, e invoice_events crescia ~800 linhas/dia com um único condomínio.
   const changed=!before.rows[0]||before.rows[0].status!==status||(before.rows[0].provider_situation||null)!==(inter.cobranca.situacao||null);
   if(changed)await query(`insert into invoice_events(id,invoice_id,event_type,provider_status,details) values($1,$2,'provider_sync',$3,$4)`,[randomUUID(),invoice.id,inter.cobranca.situacao,JSON.stringify(inter)]);
+  if(status==='paid'&&before.rows[0]?.status!=='paid')await notifyReservationFeesPaid([invoice.id]);
   return {invoice:updated.rows[0],inter};
 };
 

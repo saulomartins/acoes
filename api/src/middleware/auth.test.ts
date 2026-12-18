@@ -229,3 +229,18 @@ describe('isWriteAllowedWhileRestricted', () => {
     expect(isWriteAllowedWhileRestricted('PUT', '/users/1')).toBe(false);
   });
 });
+
+describe('isPathAllowedForPorteiro — porteiro só acessa a Portaria', () => {
+  it('libera a Portaria, o login e a ajuda', async () => {
+    const { isPathAllowedForPorteiro } = await import('./auth');
+    for (const path of ['/portaria', '/portaria/packages', '/auth/me', '/auth/change-password', '/help/morador', '/notifications/unread-count']) {
+      expect(isPathAllowedForPorteiro(path)).toBe(true);
+    }
+  });
+  it('bloqueia o resto, inclusive prefixos parecidos', async () => {
+    const { isPathAllowedForPorteiro } = await import('./auth');
+    for (const path of ['/invoices', '/debts', '/space-reservations', '/users', '/notifications', '/portariax', '/authx/me', '/units']) {
+      expect(isPathAllowedForPorteiro(path)).toBe(false);
+    }
+  });
+});

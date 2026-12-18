@@ -400,6 +400,90 @@ export const sendInvoiceOverdueEmail = (to: string, name: string, condominiumNam
     </div></body></html>`,
 });
 
+// Taxa de reserva de espaço (reservationFeeService.ts, job diário). Boleto
+// sem multa nem juros: por isso não reaproveita os e-mails genéricos acima.
+const reservationEmailFrame = (title: string, name: string, body: string, button: string, footnote: string) => `<!doctype html><html><body style="font-family:Arial,sans-serif;color:#17283e;line-height:1.5">
+    <div style="max-width:560px;margin:auto;padding:28px;border:1px solid #e4e9ee;border-radius:12px">
+      <h2 style="margin-top:0">${title}</h2>
+      <p>Olá, ${escapeHtml(name)}.</p>
+      ${body}
+      <p><a href="${loginUrl()}" style="display:inline-block;background:#255eab;color:white;text-decoration:none;padding:13px 20px;border-radius:8px;font-weight:bold">${button}</a></p>
+      <p style="color:#6f7e8d;font-size:13px">${footnote}</p>
+    </div></body></html>`;
+
+// Portaria: encomenda chegou para a unidade (portariaRoutes.ts).
+export const sendPackageArrivedEmail = (input: { to: string; name: string; condominiumName: string; unitLabel: string; description: string; carrier: string | null; recipientName: string | null; receivedAt: string }) => sendEmail({
+  to: input.to,
+  subject: `Chegou uma encomenda para você — ${input.condominiumName || 'Lar em Dia'}`,
+  html: reservationEmailFrame('Chegou uma encomenda na portaria', input.name,
+    `<p>A portaria do condomínio <strong>${escapeHtml(input.condominiumName)}</strong> recebeu uma encomenda para a sua unidade:</p>
+      <p style="background:#f5f7fb;border-radius:8px;padding:14px 16px">
+        Unidade: <strong>${escapeHtml(input.unitLabel)}</strong><br/>
+        Encomenda: <strong>${escapeHtml(input.description)}</strong><br/>
+        ${input.carrier ? `Remetente/transportadora: <strong>${escapeHtml(input.carrier)}</strong><br/>` : ''}
+        ${input.recipientName ? `Destinatário na etiqueta: <strong>${escapeHtml(input.recipientName)}</strong><br/>` : ''}
+        Recebida em: <strong>${escapeHtml(input.receivedAt)}</strong>
+      </p>
+      <p>Retire na portaria. Quem retirar terá o nome registrado.</p>`,
+    'Abrir o Lar em Dia', 'Este aviso é automático, enviado quando a portaria registra a encomenda.'),
+});
+
+export const sendReservationFeeIssuedEmail =(input: { to: string; name: string; spaceName: string; reservationDay: string; amount: string; description: string; dueDate: string; required: boolean }) => sendEmail({
+  to: input.to,
+  subject: input.required ? `Reserva aprovada: pague a taxa para confirmar — ${input.spaceName}` : `Reserva confirmada — ${input.spaceName}`,
+  html: reservationEmailFrame(input.required ? 'Sua reserva foi aprovada' : 'Sua reserva está confirmada', input.name,
+    `<p>${input.required
+      ? 'A administração aprovou sua reserva. <strong>Ela só fica confirmada depois do pagamento da taxa</strong> até o vencimento abaixo.'
+      : 'A administração aprovou sua reserva. O boleto da taxa já está disponível.'}</p>
+      <p style="background:#f5f7fb;border-radius:8px;padding:14px 16px">
+        Espaço: <strong>${escapeHtml(input.spaceName)}</strong><br/>
+        Data da reserva: <strong>${escapeHtml(input.reservationDay)}</strong><br/>
+        Taxa: <strong>${escapeHtml(input.amount)}</strong> (${escapeHtml(input.description)})<br/>
+        Vencimento: <strong>${escapeHtml(input.dueDate)}</strong>
+      </p>`,
+    'Ver meu boleto', 'O boleto (com Pix) está em Meus boletos, no aplicativo ou no site. Sem multa nem juros.'),
+});
+
+export const sendReservationFeeDueSoonEmail =(input: { to: string; name: string; condominiumName: string; spaceName: string; reservationDay: string; amount: string; dueDate: string }) => sendEmail({
+  to: input.to,
+  subject: `Taxa de reserva vence em 3 dias — ${input.condominiumName || 'Lar em Dia'}`,
+  html: reservationEmailFrame('A taxa da sua reserva vence em 3 dias', input.name,
+    `<p>O boleto da taxa de reserva do condomínio <strong>${escapeHtml(input.condominiumName)}</strong> vence em breve:</p>
+      <p style="background:#f5f7fb;border-radius:8px;padding:14px 16px">
+        Espaço: <strong>${escapeHtml(input.spaceName)}</strong><br/>
+        Data da reserva: <strong>${escapeHtml(input.reservationDay)}</strong><br/>
+        Valor: <strong>${escapeHtml(input.amount)}</strong><br/>
+        Vencimento: <strong>${escapeHtml(input.dueDate)}</strong>
+      </p>`,
+    'Ver meu boleto', 'O boleto está em Meus boletos, no aplicativo ou no site.'),
+});
+
+export const sendReservationFeePendingEmail = (input: { to: string; name: string; condominiumName: string; message: string; amount: string; dueDate: string }) => sendEmail({
+  to: input.to,
+  subject: `Taxa de reserva pendente — ${input.condominiumName || 'Lar em Dia'}`,
+  html: reservationEmailFrame('Taxa de reserva pendente', input.name,
+    `<p>${escapeHtml(input.message)}</p>
+      <p style="background:#f5f7fb;border-radius:8px;padding:14px 16px">
+        Valor: <strong>${escapeHtml(input.amount)}</strong><br/>
+        Venceu em: <strong>${escapeHtml(input.dueDate)}</strong>
+      </p>`,
+    'Ver meu boleto', 'Se você já pagou, desconsidere: a confirmação do banco pode levar até 2 dias úteis.'),
+});
+
+export const sendReservationCanceledForNonPaymentEmail = (input: { to: string; name: string; condominiumName: string; spaceName: string; reservationDay: string; amount: string }) => sendEmail({
+  to: input.to,
+  subject: `Reserva cancelada — ${input.condominiumName || 'Lar em Dia'}`,
+  html: reservationEmailFrame('Sua reserva foi cancelada', input.name,
+    `<p>A reserva abaixo, no condomínio <strong>${escapeHtml(input.condominiumName)}</strong>, foi cancelada automaticamente porque a taxa não foi paga até o prazo definido pela administração:</p>
+      <p style="background:#f5f7fb;border-radius:8px;padding:14px 16px">
+        Espaço: <strong>${escapeHtml(input.spaceName)}</strong><br/>
+        Data da reserva: <strong>${escapeHtml(input.reservationDay)}</strong><br/>
+        Taxa: <strong>${escapeHtml(input.amount)}</strong>
+      </p>
+      <p>O boleto também foi cancelado e não deve ser pago. O horário voltou a ficar livre.</p>`,
+    'Abrir o Lar em Dia', 'Dúvidas? Fale com a administração do condomínio.'),
+});
+
 // Caixa de e-mail comercial que recebe os contatos do formulário "Fale com
 // a gente" da landing page — condomínio interessado em contratar, ainda
 // sem conta no sistema.

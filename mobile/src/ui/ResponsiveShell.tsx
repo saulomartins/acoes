@@ -25,7 +25,8 @@ const items: Item[] = [
   { label: 'Avisos', route: 'Communications', symbol: '●', roles: ['sindico', 'subsindico', 'proprietario', 'inquilino'], feature: 'avisos_comunicacao' },
   { label: 'Enquetes', route: 'Polls', symbol: '✓', roles: ['sindico', 'subsindico', 'proprietario', 'inquilino'], feature: 'enquetes' },
   { label: 'Reservas', route: 'SpaceReservations', symbol: '⌑', roles: ['sindico', 'subsindico', 'proprietario', 'inquilino'], feature: 'reserva_espacos' },
-  { label: 'Início', route: 'Home', symbol: '⌂', roles: ['admin_geral', 'sindico', 'subsindico', 'proprietario', 'inquilino'] },
+  { label: 'Portaria', route: 'Portaria', symbol: '🛎', roles: ['porteiro', 'sindico', 'subsindico'], feature: 'portaria' },
+  { label: 'Início', route: 'Home', symbol: '⌂', roles: ['admin_geral', 'sindico', 'subsindico', 'proprietario', 'inquilino', 'porteiro'] },
   { label: 'Painel', route: 'Dashboard', symbol: '◆', roles: ['sindico', 'subsindico'], feature: 'painel' },
   { label: 'Painel de usuários', route: 'UserStats', symbol: '☰', roles: ['admin_geral', 'sindico', 'subsindico'], feature: 'painel_usuarios' },
   { label: 'Minhas faturas', route: 'PlatformInvoices', symbol: '🧾', roles: ['sindico', 'subsindico'] },
@@ -64,7 +65,7 @@ const items: Item[] = [
   { label: 'Notificações', route: 'InfractionNotices', symbol: '⚠', roles: ['sindico', 'subsindico', 'proprietario', 'inquilino'], feature: 'regimento_ocorrencias' },
 ];
 
-const roleLabels: Record<string, string> = { admin_geral: 'Administrador geral', sindico: 'Síndico', subsindico: 'Subsíndico', proprietario: 'Proprietário', inquilino: 'Inquilino' };
+const roleLabels: Record<string, string> = { admin_geral: 'Administrador geral', sindico: 'Síndico', subsindico: 'Subsíndico', proprietario: 'Proprietário', inquilino: 'Inquilino', porteiro: 'Porteiro' };
 
 // Manual do usuário: uma página por dupla de cargo (gestão x moradores). Não
 // existe versão para admin_geral — quem administra a plataforma não usa manual.
@@ -78,7 +79,7 @@ const sections: Array<{ key: string; label: string; routes: string[] }> = [
   { key: 'panels', label: 'Painéis', routes: ['Dashboard', 'BillingAnalytics', 'UserStats', 'PlatformInvoices'] },
   { key: 'finance', label: 'Financeiro', routes: ['Invoices', 'Debts', 'AgreementHistory', 'Accountability', 'Clearances', 'BillingSettings', 'UnitExtraCharges', 'UnitConsumption'] },
   { key: 'records', label: 'Cadastros', routes: ['Users', 'Units', 'UnitTypes', 'GoogleDriveIntegrationGuide', 'Support'] },
-  { key: 'community', label: 'Comunidade', routes: ['Communications', 'Reports', 'Polls', 'SpaceReservations'] },
+  { key: 'community', label: 'Comunidade', routes: ['Communications', 'Reports', 'Polls', 'SpaceReservations', 'Portaria'] },
   { key: 'regulation', label: 'Regimento', routes: ['Regulation', 'Occurrences', 'InfractionNotices', 'InfractionNoticeIssue', 'RegulationArticles'] },
   { key: 'platform', label: 'Plataforma', routes: ['Condominiums', 'PlatformPlans', 'PlatformRevenue', 'PlatformReceipts', 'AuditLog'] },
   { key: 'banks', label: 'Bancos', routes: ['Banks', 'BankConfigurations', 'BankLink', 'BankIntegrationGuide'] },

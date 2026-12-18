@@ -1,4 +1,4 @@
-export type UserRole = 'admin_geral' | 'sindico' | 'subsindico' | 'proprietario' | 'inquilino';
+export type UserRole = 'admin_geral' | 'sindico' | 'subsindico' | 'proprietario' | 'inquilino' | 'porteiro';
 
 export type AuthenticatedUser = {
   id: string;

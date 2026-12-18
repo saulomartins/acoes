@@ -94,8 +94,19 @@ const logWriteRequest = (req: Request, res: Response) => {
   });
 };
 
+// Porteiro: só a Portaria, o próprio login/senha e a ajuda. Várias rotas
+// tratam "não é síndico/subsíndico" como morador; o porteiro não é nenhum
+// dos dois, então a regra fica aqui, num lugar só, e vale também para as
+// rotas que ainda vão existir.
+const PORTEIRO_ALLOWED_PATHS = ['/auth', '/portaria', '/help', '/pills', '/notifications/unread-count'];
+export const isPathAllowedForPorteiro = (path: string) =>
+  PORTEIRO_ALLOWED_PATHS.some(prefix => path === prefix || path.startsWith(`${prefix}/`));
+
 const continueAuthenticated = (req: Request, res: Response, next: NextFunction) => {
   logWriteRequest(req, res);
+  if (req.user?.role === 'porteiro' && !isPathAllowedForPorteiro(req.originalUrl.split('?')[0])) {
+    return res.status(403).json({ message: 'O acesso da portaria é só à tela da Portaria.' });
+  }
 
   // Política de inadimplência (platformSuspensionService.ts): com a fatura da
   // plataforma 30+ dias em atraso, síndico/subsíndico ficam somente leitura e
@@ -105,7 +116,8 @@ const continueAuthenticated = (req: Request, res: Response, next: NextFunction) 
   const path = req.originalUrl.split('?')[0];
   if (!condominiumId) return next();
 
-  const isManager = role === 'sindico' || role === 'subsindico';
+  // Porteiro segue a regra da gestão: com a gestão restrita, só leitura.
+  const isManager = role === 'sindico' || role === 'subsindico' || role === 'porteiro';
   const isResident = role === 'proprietario' || role === 'inquilino';
   if (isManager && !isWriteAllowedWhileRestricted(req.method, path)) {
     // Só escrita de gestor consulta o banco — sem cache, pra liberar no

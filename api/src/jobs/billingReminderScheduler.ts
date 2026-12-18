@@ -2,7 +2,8 @@ import cron from 'node-cron';
 import { query } from '../db';
 import { migrateAllCondominiumFilesToDrive } from '../services/driveMigrationService';
 import { notifyDueSoonInvoices, transitionOverdueInvoices } from '../services/invoiceReminderService';
-import { syncStaleInterInvoices } from '../routes/invoiceRoutes';
+import { getInterIntegration, syncStaleInterInvoices } from '../routes/invoiceRoutes';
+import { runReservationFeeChecks } from '../services/reservationFeeService';
 import { generatePlatformInvoices, notifyPlatformInvoiceReminders, reconcilePlatformInvoices, renewExpiredPlatformInvoicePix } from '../services/platformInvoiceService';
 import { notifyPlatformSuspensionReminders } from '../services/platformSuspensionService';
 
@@ -11,6 +12,11 @@ const runDailyChecks = async () => {
     const dueSoon = await notifyDueSoonInvoices();
     const overdue = await transitionOverdueInvoices(syncStaleInterInvoices);
     if (dueSoon || overdue) console.log(`Lembretes de boleto: ${dueSoon} vencendo em 3 dias, ${overdue} recém vencido(s).`);
+    // Taxa de reserva de espaço: lembrete, aviso de pendente e cancelamento automático.
+    const fees = await runReservationFeeChecks(syncStaleInterInvoices, getInterIntegration);
+    if (fees.dueSoon || fees.pending || fees.canceled || fees.cancelFailed) {
+      console.log(`Taxas de reserva: ${fees.dueSoon} vencendo em 3 dias, ${fees.pending} pendente(s), ${fees.canceled} reserva(s) cancelada(s), ${fees.cancelFailed} falha(s) ao cancelar no Inter.`);
+    }
     // Fatura da plataforma do mês pra cada condomínio com plano (idempotente).
     const generated = await generatePlatformInvoices();
     if (generated.created) console.log(`Faturas da plataforma: ${generated.created} gerada(s).`);
